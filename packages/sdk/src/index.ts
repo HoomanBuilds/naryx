@@ -145,6 +145,8 @@ export {
 } from '@naryx/protocol-types';
 export { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, AAVE_TRANSITION_ABI,
   aaveSepoliaLoanTransaction, aaveTransitionTransaction, type AaveSepoliaAction, type AaveTransitionLimits } from './aave-base-sepolia.js';
+export { BASE_SEPOLIA_SPOT_V1, BASE_SPOT_FACTORY_ABI, BASE_SPOT_QUOTER_ABI, BASE_SPOT_ROUTER_ABI,
+  baseSepoliaSpotAssets, baseSepoliaSpotTransaction, type BaseSpotSide } from './base-sepolia-spot.js';
 export {
   stressPortfolio,
   type AssetRef,
