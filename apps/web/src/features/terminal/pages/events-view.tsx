@@ -43,19 +43,23 @@ function EventRow({ item, active, watchedOnly, select }: { item: WorkspaceEvent;
 }
 
 function HeadlinePanel({ baseUrl, symbol, asOf = null }: { baseUrl: string | null; symbol: string | null; asOf?: number | null }) {
-  const path = symbol === null ? null : `/v1/workspace/headlines/${encodeURIComponent(symbol)}`;
-  const { data, error, loading } = useMarketWorkspace<{ feed: WorkspaceFeed<WorkspaceHeadline> | null }>(baseUrl, path, 60_000);
+  const reference = symbol === null ? null : encodeURIComponent(symbol);
+  const news = useMarketWorkspace<{ feed: WorkspaceFeed<WorkspaceHeadline> | null }>(baseUrl, reference === null ? null : `/v1/workspace/headlines/${reference}`, 60_000);
+  const filings = useMarketWorkspace<WorkspaceFeed<WorkspaceHeadline>>(baseUrl, reference === null ? null : `/v1/workspace/filings/${reference}`, 300_000);
   if (!symbol) return null;
-  const visible = (data?.feed?.entries ?? []).filter((headline) => asOf === null || (headline.publishedAtMs !== null && headline.publishedAtMs <= asOf));
+  const visible = [...(news.data?.feed?.entries ?? []), ...(filings.data?.entries ?? [])]
+    .filter((item) => asOf === null || (item.publishedAtMs !== null && item.publishedAtMs <= asOf))
+    .sort((a, b) => (b.publishedAtMs ?? 0) - (a.publishedAtMs ?? 0));
   return (
     <section className={styles.panel} aria-labelledby="headline-title">
-      <div className={styles.panelHead}><h2 id="headline-title">{symbol} in the news</h2>{asOf !== null ? <span>Published by {date(asOf)}</span> : null}</div>
-      {loading ? <p className={styles.notice}>Loading headlines</p> : error ? <p className={styles.notice}>{error}</p>
-        : data?.feed === null ? <p className={styles.notice}>The licensed news feed is not configured.</p>
-          : data?.feed && visible.length === 0 ? <p className={styles.notice}>No headlines in this published window.</p> : null}
+      <div className={styles.panelHead}><h2 id="headline-title">{symbol} company updates</h2>{asOf !== null ? <span>Available by {date(asOf)}</span> : null}</div>
+      {news.loading || filings.loading ? <p className={styles.notice}>Loading company updates</p> : null}
+      {news.error ? <p className={styles.notice}>Licensed headlines are unavailable.</p> : null}
+      {filings.error ? <p className={styles.notice}>SEC filings are unavailable. <a href="https://www.sec.gov/edgar/search/" target="_blank" rel="noreferrer">Open EDGAR</a></p> : null}
+      {!visible.length && !news.loading && !filings.loading && (news.data?.feed || filings.data) ? <p className={styles.notice}>No updates in this window.</p> : null}
       {visible.map((headline) => (
         <a className={styles.headline} href={headline.url} key={headline.url} target="_blank" rel="noreferrer">
-          <strong>{headline.title}</strong><small>{headline.source} / {date(headline.publishedAtMs)}</small>
+          <strong>{headline.title}</strong><small>{headline.source} / {headline.source === "SEC EDGAR" ? "Accepted " : ""}{date(headline.publishedAtMs)}</small>
         </a>
       ))}
     </section>

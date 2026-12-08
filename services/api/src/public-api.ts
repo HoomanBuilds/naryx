@@ -1038,6 +1038,11 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       return workspace.news(match[1] as string).then((feed) => ({ feed }))
         .catch(() => { throw new RequestError(503, 'NEWS_UNAVAILABLE', 'The news feed is unavailable.'); });
     }
+    if ((match = /^\/v1\/workspace\/filings\/([A-Z0-9.-]{1,16})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.companyFilings(match[1] as string)
+        .catch(() => { throw new RequestError(503, 'FILINGS_UNAVAILABLE', 'The company filings are unavailable.'); });
+    }
     if ((match = /^\/v1\/workspace\/markets\/([A-Za-z0-9_:-]{1,128})$/.exec(path)) !== null) {
       onlyParams(url, []);
       return workspace.market(match[1] as string).catch(() => { throw new RequestError(503, 'PREDICTION_UNAVAILABLE', 'Prediction market data is unavailable.'); });

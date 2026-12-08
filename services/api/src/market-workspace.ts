@@ -35,6 +35,12 @@ const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
 const ONDO_METADATA = 'https://api.gm.ondo.finance/v1/assets/all/metadata';
+const SEC_TICKERS = 'https://www.sec.gov/files/company_tickers.json';
+const SEC_SUBMISSIONS = 'https://data.sec.gov/submissions/CIK';
+const SEC_FORMS = new Map([
+  ['8-K', 'Current report'], ['6-K', 'Foreign issuer report'], ['10-Q', 'Quarterly report'], ['10-K', 'Annual report'],
+  ['20-F', 'Foreign issuer annual report'], ['40-F', 'Canadian issuer annual report'],
+]);
 const HOUR_MS = 3_600_000;
 const ET = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -294,6 +300,8 @@ export function createMarketWorkspace(clock: () => number) {
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
   const newsKey = process.env.NARYX_BENZINGA_NEWS_API_KEY?.trim();
   const ondoKey = process.env.NARYX_ONDO_DATA_API_KEY?.trim();
+  const secAgent = process.env.NARYX_SEC_USER_AGENT?.trim() || 'Naryx (https://naryx.xyz/)';
+  let secRequests: number[] = [];
 
   function fetchRead(url: string, ttlMs: number, body?: string) {
     const key = body === undefined ? url : `${url}\n${body}`;
@@ -301,10 +309,17 @@ export function createMarketWorkspace(clock: () => number) {
     const cached = cache.get(key);
     if (cached && cached.expiresAt > before) return cached.response;
     const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml' };
+    const sec = url === SEC_TICKERS || url.startsWith(SEC_SUBMISSIONS);
+    if (sec) {
+      secRequests = secRequests.filter((startedAt) => before - startedAt < 1_000);
+      if (secRequests.length >= 5) throw new Error('SEC request capacity reached');
+      secRequests.push(before);
+      headers['User-Agent'] = secAgent;
+    }
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
     if (url === ONDO_METADATA && ondoKey) headers['x-api-key'] = ondoKey;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
+    const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(sec ? 4_000 : 6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
       return { observedAtMs: clock(), body: await res.text() };
     }).catch((error: unknown) => {
@@ -546,6 +561,40 @@ export function createMarketWorkspace(clock: () => number) {
         return [{ title, url, publishedAtMs: time(row.created), source: 'Benzinga' }];
       });
       return { source: 'Benzinga', observedAtMs: data.observedAtMs, entries };
+    },
+    async companyFilings(symbol: string): Promise<WorkspaceFeed<WorkspaceHeadline>> {
+      const source = 'SEC EDGAR';
+      const ticker = symbol.replaceAll('.', '-');
+      const directory = await fetchRead(SEC_TICKERS, 86_400_000);
+      const companies = Object.values(record(JSON.parse(directory.body))).map(record);
+      if (!companies.length) throw new Error('SEC ticker directory unavailable');
+      const matches = companies.filter((company) => company.ticker === ticker);
+      if (matches.length !== 1) return { source, observedAtMs: directory.observedAtMs, entries: [] };
+      const cik = String(matches[0]?.cik_str ?? '');
+      if (!/^[1-9]\d{0,9}$/.test(cik)) throw new Error('SEC company identity unavailable');
+      const submissions = await fetchRead(`${SEC_SUBMISSIONS}${cik.padStart(10, '0')}.json`, 300_000);
+      const filingData = record(JSON.parse(submissions.body));
+      if (Number(filingData.cik) !== Number(cik) || !array(filingData.tickers).includes(ticker)) throw new Error('SEC filing identity mismatch');
+      const recent = record(record(filingData.filings).recent);
+      const accessions = array(recent.accessionNumber);
+      const forms = array(recent.form);
+      const timestamps = array(recent.acceptanceDateTime);
+      const items = array(recent.items);
+      if (forms.length !== accessions.length || timestamps.length !== accessions.length) throw new Error('SEC filing history unavailable');
+      const seen = new Set<string>();
+      const entries = accessions.flatMap((accession, index) => {
+        const form = string(forms[index]);
+        if (!form || typeof accession !== 'string' || !/^\d{10}-\d{2}-\d{6}$/.test(accession) || seen.has(accession)) return [];
+        const label = SEC_FORMS.get(form.replace(/\/A$/, ''));
+        const stamp = timestamps[index];
+        const publishedAtMs = typeof stamp === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(stamp) ? time(stamp) : null;
+        if (!label || publishedAtMs === null || publishedAtMs > submissions.observedAtMs) return [];
+        seen.add(accession);
+        const filingItems = string(items[index])?.split(',').map((item) => item.trim());
+        return [{ source, publishedAtMs, title: `${form} / ${filingItems?.includes('2.02') ? 'Financial results' : label}`,
+          url: `https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replaceAll('-', '')}/${accession}-index.html` }];
+      }).sort((a, b) => b.publishedAtMs - a.publishedAtMs).slice(0, 25);
+      return { source, observedAtMs: submissions.observedAtMs, entries };
     },
   };
 }
