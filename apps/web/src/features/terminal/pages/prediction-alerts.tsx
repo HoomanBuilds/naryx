@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WorkspaceHeadline, WorkspaceOutcomeMarket } from "@naryx/sdk";
-import { useTerminal } from "../shell/terminal-context";
+import { useTerminal, type TerminalNotice } from "../shell/terminal-context";
 import styles from "./market-workspace.module.css";
 
 type Action = "event" | "spot" | "credit";
@@ -96,8 +96,8 @@ export function EventAlertControls({ id, title, releaseAtMs, eventId, series }: 
   </form>;
 }
 
-function actionLink(alert: Alert) {
-  if (alert.action === "spot") return { href: "/markets#spot", label: "Review spot trade" };
+function actionLink(alert: Alert): NonNullable<TerminalNotice["link"]> {
+  if (alert.action === "spot") return { href: "/markets?view=spot", label: "Review spot trade" };
   if (alert.action === "credit") return { href: "/portfolio#testnet-credit", label: "Review credit" };
   const params = alert.eventId ? new URLSearchParams({ event: alert.eventId,
     ...(alert.askAtMostMicros !== null ? { outcome: alert.id } : {}) }) : null;

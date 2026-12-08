@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { MarketAlerts } from "../market-alerts";
@@ -21,12 +22,16 @@ import { PerpExplorer } from "./perp-explorer";
 import { BaseSepoliaSpot } from "./base-sepolia-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
+import marketStyles from "./market-workspace.module.css";
 import styles from "./pages.module.css";
 
 const WATCHLIST_KEY = "naryx.terminal.market-watchlist.v1";
 const WATCHLIST_EVENT = "naryx-market-watchlist";
 const EMPTY_WATCHLIST: readonly string[] = Object.freeze([]);
 const MARKET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const MARKET_VIEWS = [
+  ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
+] as const;
 let memoryWatchlist: string | null = null;
 let cachedWatchlistValue: string | null | undefined;
 let cachedWatchlist: readonly string[] = EMPTY_WATCHLIST;
@@ -92,6 +97,25 @@ function human(value: string | null): string {
 }
 
 export function MarketsView() {
+  const { publicApiBaseUrl } = useTerminal();
+  const requested = useSearchParams().get("view");
+  const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "packages";
+  return <main className={styles.page}>
+    <div className={styles.pageHead}><h1>Markets</h1></div>
+    <nav className={marketStyles.marketTabs} aria-label="Markets">
+      {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "packages" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
+      <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
+    </nav>
+    {view === "packages" ? <PackageMarkets /> : null}
+    {view === "equities" ? <EquityCatalogue baseUrl={publicApiBaseUrl} /> : null}
+    {view === "spot" ? <BaseSepoliaSpot /> : null}
+    {view === "perps" ? <PerpExplorer baseUrl={publicApiBaseUrl} /> : null}
+    {view === "options" ? <OptionMarketBoard baseUrl={publicApiBaseUrl} /> : null}
+    {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
+  </main>;
+}
+
+function PackageMarkets() {
   const { privateApiBaseUrl, publicApiBaseUrl } = useTerminal();
   const { markets, status, catalogue } = usePublicPackageMarkets(publicApiBaseUrl);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -135,14 +159,9 @@ export function MarketsView() {
   const validCurveSizes = /^(?:[1-9][0-9]{0,30})(?:,(?:[1-9][0-9]{0,30})){0,15}$/.test(curveSizesInput);
 
   return (
-    <main className={styles.page}>
-      <div className={styles.pageHead}>
-        <div>
-          <h1>Markets</h1>
-          <p>Discover tokenized equities, inspect package prices, and open the complete strategy book.</p>
-        </div>
+    <>
+      <div className={marketStyles.packageStatus}>
         <div className={styles.headActions}>
-          <Link href="/events">Events and predictions</Link>
           <span className={status?.state === "live" ? styles.pillOk : status?.state === "stale" ? styles.pillWarn : styles.pill}>
             {status?.state === "live" ? "Live markets" : status?.state === "stale" ? "Stale markets" : status?.state === "loading" ? "Loading markets" : "Markets unavailable"}
           </span>
@@ -164,12 +183,6 @@ export function MarketsView() {
         <div><span>Strategy templates</span><strong>{templates}</strong><small>Published economic series</small></div>
         <div><span>Execution domains</span><strong>{domains}</strong><small>Across active catalogue entries</small></div>
       </section>
-
-      <EquityCatalogue baseUrl={publicApiBaseUrl} />
-      <PerpExplorer baseUrl={publicApiBaseUrl} />
-      <BaseSepoliaSpot />
-      <FundingRateMarkets baseUrl={publicApiBaseUrl} />
-      <OptionMarketBoard baseUrl={publicApiBaseUrl} />
 
       <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 
@@ -493,6 +506,6 @@ export function MarketsView() {
       </section>
 
       <MarketAlerts markets={markets} />
-    </main>
+    </>
   );
 }

@@ -18,12 +18,11 @@ export type TerminalServiceConfig = Readonly<{
 
 export type HealthState = "unconfigured" | "checking" | "ok" | "unavailable";
 
-/** A short in-app notice about a transaction that settled while its page was not in view. */
 export type TerminalNotice = Readonly<{
   id: number;
   tone: "ok" | "bad" | "info";
   text: string;
-  link?: Readonly<{ href: "/activity" | "/portfolio"; label: string }>;
+  link?: Readonly<{ href: "/activity" | "/portfolio" | "/portfolio#testnet-credit" | "/markets?view=spot" | "/events" | `/events?${string}`; label: string }>;
 }>;
 
 type TerminalContextValue = TerminalServiceConfig & {
