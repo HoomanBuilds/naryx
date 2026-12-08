@@ -20,7 +20,7 @@ import { NativeCashMarkets } from "./native-cash-markets";
 import { EquityCatalogue } from "./equity-catalogue";
 import { PerpExplorer } from "./perp-explorer";
 import { StandalonePerpTicket } from "./standalone-perp-ticket";
-import { BaseSepoliaSpot } from "./base-sepolia-spot";
+import { TestnetSpot } from "./testnet-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
 import marketStyles from "./market-workspace.module.css";
@@ -109,7 +109,7 @@ export function MarketsView() {
     </nav>
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue baseUrl={publicApiBaseUrl} /> : null}
-    {view === "spot" ? <BaseSepoliaSpot /> : null}
+    {view === "spot" ? <TestnetSpot /> : null}
     {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer baseUrl={publicApiBaseUrl} /></> : null}
     {view === "options" ? <OptionMarketBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}

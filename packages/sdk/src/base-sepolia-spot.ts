@@ -11,6 +11,18 @@ export const BASE_SEPOLIA_SPOT_V1 = {
   fee: 500,
 } as const;
 
+export const ARBITRUM_SEPOLIA_SPOT_V1 = {
+  chainId: 421614,
+  base: { address: '0x980B62Da83eFf3D4576C647993b0c1D7faf17c73', codeHash: '0x8a1593d032307ff2286c334c968d0828ef480e1aac8457db3aa1b56d571e4336', decimals: 18, symbol: 'WETH' },
+  quote: { address: '0x3253a335E7bFfB4790Aa4C25C4250d206E9b9773', codeHash: '0xc22e72f1cdc6eed404a4b7a88c92e1023a12a47c6d9b3b81baf770fe98ea5550', decimals: 6, symbol: 'USDC.SG' },
+  factory: { address: '0x248AB79Bbb9bC29bB72f7Cd42F17e054Fc40188e', codeHash: '0x7e1ac1f0ac9876f7cb5d557153766c07f30efed60f4ad7f14ba34bdd27031124' },
+  pool: { address: '0xf72b5dE85C8ad701081A4295DBFAa6527f61E203', codeHash: '0xf5dd890a51c9c38fc5a2a73bf553269606be090b2492164f18e3d966a67920d6' },
+  quoter: { address: '0x2779a0CC1c3e0E44D2542EC3e79e3864Ae93Ef0B', codeHash: '0xb906edfeaf29492e10fc571af73ce1baa5ae85accc925f8c5037808d6202ba0e' },
+  router: '0x101F443B4d1b059569D643917553c771E1b9663E',
+  routerCodeHash: '0xb7f0bed5258473e73513f604660efed135a05124470796b6b9fec9ca12e22367',
+  fee: 100,
+} as const;
+
 export const BASE_SPOT_FACTORY_ABI = parseAbi(['function getPool(address tokenA, address tokenB, uint24 fee) view returns (address)']);
 export const BASE_SPOT_ROUTER_ABI = parseAbi([
   'function factory() view returns (address)',
@@ -23,19 +35,29 @@ export const BASE_SPOT_QUOTER_ABI = parseAbi([
 ]);
 
 export type BaseSpotSide = 'buy' | 'sell';
+export type TestnetSpotMarket = typeof BASE_SEPOLIA_SPOT_V1 | typeof ARBITRUM_SEPOLIA_SPOT_V1;
 
-export function baseSepoliaSpotAssets(side: BaseSpotSide) {
-  const { base, quote } = BASE_SEPOLIA_SPOT_V1;
+export function testnetSpotAssets<Market extends TestnetSpotMarket>(market: Market, side: BaseSpotSide):
+  { input: Market['quote']; output: Market['base'] } | { input: Market['base']; output: Market['quote'] } {
+  const { base, quote } = market;
   return side === 'buy' ? { input: quote, output: base } : { input: base, output: quote };
 }
 
-export function baseSepoliaSpotTransaction(owner: Address, side: BaseSpotSide, amountIn: bigint, minOut: bigint, deadline: bigint) {
+export function testnetSpotTransaction<Market extends TestnetSpotMarket>(market: Market, owner: Address, side: BaseSpotSide,
+  amountIn: bigint, minOut: bigint, deadline: bigint): { readonly to: Market['router']; readonly data: `0x${string}`; readonly value: '0' } {
   if (amountIn <= 0n || minOut <= 0n || deadline <= 0n) throw new Error('Invalid spot swap limits.');
-  const { input, output } = baseSepoliaSpotAssets(side);
-  const market = BASE_SEPOLIA_SPOT_V1;
+  const { input, output } = testnetSpotAssets(market, side);
   const swap = encodeFunctionData({ abi: BASE_SPOT_ROUTER_ABI, functionName: 'exactInputSingle', args: [{
     tokenIn: input.address, tokenOut: output.address, fee: market.fee, recipient: owner,
     amountIn, amountOutMinimum: minOut, sqrtPriceLimitX96: 0n,
   }] });
   return { to: market.router, data: encodeFunctionData({ abi: BASE_SPOT_ROUTER_ABI, functionName: 'multicall', args: [deadline, [swap]] }), value: '0' } as const;
+}
+
+export function baseSepoliaSpotAssets(side: BaseSpotSide) {
+  return testnetSpotAssets(BASE_SEPOLIA_SPOT_V1, side);
+}
+
+export function baseSepoliaSpotTransaction(owner: Address, side: BaseSpotSide, amountIn: bigint, minOut: bigint, deadline: bigint) {
+  return testnetSpotTransaction(BASE_SEPOLIA_SPOT_V1, owner, side, amountIn, minOut, deadline);
 }
