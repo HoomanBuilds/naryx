@@ -7,20 +7,39 @@ import { formatUnits, parseUnits } from "viem";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
+type Network = "reference" | "testnet";
+type ListedOption = WorkspaceOption & { sizeIncrement?: string | null; maximumAmount?: string | null };
+
 function priceAtoms(value: string | null | undefined) {
   return value && /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/.test(value) ? parseUnits(value, 18) : null;
 }
 
-function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: WorkspaceOption }) {
-  const { data: book, loading, error } = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl, option.active ? `/v1/workspace/options/${encodeURIComponent(option.id)}` : null, 20_000);
+function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; option: ListedOption; network: Network }) {
+  const { data: book, loading, error } = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl,
+    option.active ? `/v1/workspace/options/${encodeURIComponent(option.id)}?network=${network}` : null, 20_000);
   const [scenario, setScenario] = useState(option.strike);
+  const [quantity, setQuantity] = useState(option.minimumAmount ?? "1");
   const strike = priceAtoms(option.strike);
   const outcome = priceAtoms(scenario);
-  const premium = error ? null : priceAtoms(book?.ask);
+  const premium = error || !book || Date.now() - book.observedAtMs > 45_000 ? null : priceAtoms(book.ask);
   const payout = strike !== null && outcome !== null ? (option.kind === "put" ? strike - outcome : outcome - strike) : null;
   const gross = payout === null ? null : payout > BigInt(0) ? payout : BigInt(0);
-  const net = gross === null || premium === null ? null : gross - premium;
-  const shown = (amount: bigint) => `${formatUnits(amount, 18)} ${option.quoteAsset}`;
+  const size = priceAtoms(quantity);
+  const askSize = priceAtoms(book?.askSize);
+  const minimum = priceAtoms(option.minimumAmount);
+  const maximum = priceAtoms(option.maximumAmount);
+  const increment = priceAtoms(option.sizeIncrement);
+  let sizeError: string | null = null;
+  if (size === null || size === BigInt(0)) sizeError = "Enter a positive size.";
+  else if (minimum !== null && size < minimum) sizeError = `Minimum size ${option.minimumAmount}.`;
+  else if (maximum !== null && size > maximum) sizeError = `Maximum size ${option.maximumAmount}.`;
+  else if (increment !== null && increment > BigInt(0) && size % increment !== BigInt(0)) sizeError = `Use increments of ${option.sizeIncrement}.`;
+  else if (premium === null || askSize === null) sizeError = "A current ask with size is required.";
+  else if (size > askSize) sizeError = `Only ${book?.askSize} is visible at the best ask.`;
+  const totalPremium = size !== null && sizeError === null && premium !== null ? size * premium : null;
+  const totalPayout = gross !== null && size !== null && size > BigInt(0) ? size * gross : null;
+  const breakEven = totalPremium === null || strike === null || premium === null ? null : option.kind === "put" ? strike - premium : strike + premium;
+  const shown = (amount: bigint, decimals = 18) => `${formatUnits(amount, decimals)} ${option.quoteAsset}`;
   return <div className={styles.equityDetail}>
     <div className={styles.panelHead}><h3>{option.id}</h3><Link href={`/events?symbol=${encodeURIComponent(option.underlying)}`}>Related events</Link></div>
     <dl className={styles.stats}>
@@ -37,12 +56,16 @@ function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: Wo
     {book ? <p className={styles.caption}>Derive snapshot from {new Date(book.observedAtMs).toLocaleString()}. Minimum size {option.minimumAmount ?? "unpublished"}.</p> : null}
     <div className={styles.predictControls}>
       <label className={styles.field}>Underlying at expiry ({option.quoteAsset}) <input value={scenario} inputMode="decimal" maxLength={37} onChange={(event) => setScenario(event.target.value)} /></label>
+      <label className={styles.field}>Position size <input value={quantity} inputMode="decimal" maxLength={37} onChange={(event) => setQuantity(event.target.value)} /></label>
       <dl className={styles.stats}>
-        <div><dt>Long {option.kind} payoff per unit</dt><dd>{gross === null ? "Enter an expiry price" : shown(gross)}</dd></div>
-        <div><dt>PnL after observed premium</dt><dd>{net === null ? "Current ask and expiry price required" : shown(net)}</dd></div>
+        <div><dt>Long {option.kind} payoff at expiry</dt><dd>{totalPayout === null ? "Enter size and expiry price" : shown(totalPayout, 36)}</dd></div>
+        <div><dt>Premium at observed ask</dt><dd>{totalPremium === null ? "Unavailable" : shown(totalPremium, 36)}</dd></div>
+        <div><dt>Break-even price</dt><dd>{breakEven === null ? "Unavailable" : breakEven < BigInt(0) ? "No break-even" : shown(breakEven)}</dd></div>
+        <div><dt>PnL at expiry before fees</dt><dd>{totalPayout === null || totalPremium === null ? "Unavailable" : shown(totalPayout - totalPremium, 36)}</dd></div>
       </dl>
     </div>
-    <p className={styles.caption}>Per-unit expiry scenario using the observed best ask before trading fees. Option execution requires a qualified testnet route.</p>
+    {sizeError ? <p className={styles.notice}>{sizeError}</p> : null}
+    <p className={styles.caption}>The estimate uses the displayed best ask before fees. Orders and settlement are unavailable in this ticket.</p>
   </div>;
 }
 
@@ -51,20 +74,24 @@ export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
   const [currency, setCurrency] = useState("BTC");
   const [page, setPage] = useState(1);
   const [side, setSide] = useState("all");
+  const [network, setNetwork] = useState<Network>("reference");
   const [instrument, select] = useState<string | null>(null);
-  const query = new URLSearchParams({ currency, page: String(page) });
-  const { data, loading, error } = useMarketWorkspace<WorkspaceFeed<WorkspaceOption> & { pages: number }>(baseUrl, `/v1/workspace/options?${query}`, 90_000);
+  const query = new URLSearchParams({ currency, page: String(page), network });
+  const { data, loading, error } = useMarketWorkspace<WorkspaceFeed<ListedOption> & { pages: number }>(baseUrl, `/v1/workspace/options?${query}`, 90_000);
   const markets = (data?.entries ?? []).filter((row) => side === "all" || row.kind === side);
   const option = markets.find((row) => row.id === instrument) ?? markets[0];
 
   return <section className={styles.panel} id="options" aria-labelledby="options-title">
-    <div className={styles.panelHead}><h2 id="options-title">Options</h2><span>Derive / Reference data</span></div>
+    <div className={styles.panelHead}><h2 id="options-title">Options</h2><span>{network === "testnet" ? "Derive Testnet" : "Derive / Mainnet reference"}</span></div>
     <form className={styles.predictControls} onSubmit={(event) => {
       event.preventDefault();
       if (/^[A-Z0-9]{0,16}$/.test(entry.trim())) { setCurrency(entry.trim()); setPage(1); select(null); }
     }}>
       <label className={styles.field}>Underlying <input value={entry} placeholder="Any underlying" maxLength={16} onChange={(event) => setEntry(event.target.value.toUpperCase())} /></label>
       <button type="submit">Search</button>
+      <label className={styles.field}>Network <select value={network} onChange={(event) => {
+        setNetwork(event.target.value === "testnet" ? "testnet" : "reference"); setPage(1); select(null);
+      }}><option value="reference">Mainnet reference</option><option value="testnet">Derive Testnet</option></select></label>
       <label className={styles.field}>Type <select value={side} onChange={(event) => setSide(event.target.value)}>
         <option value="all">Calls and puts</option><option value="call">Calls</option><option value="put">Puts</option>
       </select></label>
@@ -80,6 +107,6 @@ export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
       <span>Page {page} of {data.pages}</span>
       <button type="button" disabled={loading || page >= data.pages} onClick={() => setPage(page + 1)}>Next</button>
     </div> : null}
-    {option ? <OptionDetails key={option.id} baseUrl={baseUrl} option={option} /> : null}
+    {option ? <OptionDetails key={`${network}:${option.id}`} baseUrl={baseUrl} option={option} network={network} /> : null}
   </section>;
 }

@@ -1038,15 +1038,20 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       return workspace.fundingMarkets().catch(() => { throw new RequestError(503, 'RATES_UNAVAILABLE', 'Funding-rate markets are unavailable.'); });
     }
     if (path === '/v1/workspace/options') {
-      onlyParams(url, ['currency', 'page']);
+      onlyParams(url, ['currency', 'page', 'network']);
       const currency = url.searchParams.get('currency') ?? '';
       const page = url.searchParams.get('page') ?? '1';
-      if (!/^[A-Z0-9]{0,16}$/.test(currency) || !/^[1-9]\d{0,3}$/.test(page)) throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market search.');
-      return workspace.options(currency, Number(page)).catch(() => { throw new RequestError(503, 'OPTIONS_UNAVAILABLE', 'Derive option markets are unavailable.'); });
+      const network = url.searchParams.get('network') ?? 'reference';
+      if (!/^[A-Z0-9]{0,16}$/.test(currency) || !/^[1-9]\d{0,3}$/.test(page) || (network !== 'reference' && network !== 'testnet')) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market search.');
+      }
+      return workspace.options(currency, Number(page), network === 'testnet').catch(() => { throw new RequestError(503, 'OPTIONS_UNAVAILABLE', 'Derive option markets are unavailable.'); });
     }
     if ((match = /^\/v1\/workspace\/options\/([A-Za-z0-9_.:-]{1,80})$/.exec(path)) !== null) {
-      onlyParams(url, []);
-      return workspace.optionTicker(match[1] as string).catch(() => { throw new RequestError(503, 'OPTION_UNAVAILABLE', 'The Derive ticker is unavailable.'); });
+      onlyParams(url, ['network']);
+      const network = url.searchParams.get('network') ?? 'reference';
+      if (network !== 'reference' && network !== 'testnet') throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market network.');
+      return workspace.optionTicker(match[1] as string, network === 'testnet').catch(() => { throw new RequestError(503, 'OPTION_UNAVAILABLE', 'The Derive ticker is unavailable.'); });
     }
     if ((match = /^\/v1\/workspace\/equities\/([A-Za-z0-9.-]{1,32})\/quote$/.exec(path)) !== null) {
       onlyParams(url, ['side', 'size']);

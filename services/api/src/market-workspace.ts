@@ -42,6 +42,7 @@ const XSTOCKS_PAGE_CONCURRENCY = 4;
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
+const DERIVE_TESTNET = 'https://testnet.api.derive.xyz/v3/public/';
 const ONDO_METADATA = 'https://api.gm.ondo.finance/v1/assets/all/metadata';
 const SEC_TICKERS = 'https://www.sec.gov/files/company_tickers.json';
 const SEC_SUBMISSIONS = 'https://data.sec.gov/submissions/CIK';
@@ -289,7 +290,9 @@ function positiveDecimal(value: unknown): string | null {
   return text !== null && !text.startsWith('-') && /[1-9]/.test(text) ? text : null;
 }
 
-function option(value: unknown, now: number): WorkspaceOption | null {
+type ListedOption = WorkspaceOption & { sizeIncrement: string | null; maximumAmount: string | null };
+
+function option(value: unknown, now: number): ListedOption | null {
   const row = record(value);
   const details = record(row.option_details);
   const id = string(row.instrument_name);
@@ -301,7 +304,8 @@ function option(value: unknown, now: number): WorkspaceOption | null {
   if (row.instrument_type !== 'option' || !id || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id) || !underlying || !quoteAsset
     || strike === null || expiresAtMs === null || expiresAtMs <= now) return null;
   const kind = type === 'p' || type === 'put' ? 'put' : type === 'c' || type === 'call' ? 'call' : null;
-  return kind === null ? null : { id, underlying, quoteAsset, kind, strike, expiresAtMs, minimumAmount: positiveDecimal(row.minimum_amount), active: row.is_active === true };
+  return kind === null ? null : { id, underlying, quoteAsset, kind, strike, expiresAtMs, minimumAmount: positiveDecimal(row.minimum_amount),
+    maximumAmount: positiveDecimal(row.maximum_amount), sizeIncrement: positiveDecimal(row.amount_step), active: row.is_active === true };
 }
 
 function bookSide(value: unknown, descending: boolean): (readonly [string, string])[] {
@@ -346,6 +350,7 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       headers['User-Agent'] = secAgent;
     }
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
+    if (url.startsWith(DERIVE) || url.startsWith(DERIVE_TESTNET)) headers['User-Agent'] = 'Naryx/0.1';
     if (url === ONDO_METADATA && ondoKey) headers['x-api-key'] = ondoKey;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(sec ? 4_000 : 6_000), redirect: 'error' }).then(async (res) => {
@@ -447,8 +452,8 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       if (!Array.isArray(rows)) throw new Error('Ondo asset catalogue unavailable');
       return { source: 'Ondo', observedAtMs: data.observedAtMs, entries: rows.flatMap((value) => ondoAsset(value) ?? []) };
     },
-    async options(currency: string, page: number): Promise<WorkspaceFeed<WorkspaceOption> & { pages: number }> {
-      const data = await fetchRead(`${DERIVE}get_all_instruments`, 90_000, JSON.stringify({ instrument_type: 'option', expired: false,
+    async options(currency: string, page: number, testnet: boolean): Promise<WorkspaceFeed<ListedOption> & { pages: number }> {
+      const data = await fetchRead(`${testnet ? DERIVE_TESTNET : DERIVE}get_all_instruments`, 90_000, JSON.stringify({ instrument_type: 'option', expired: false,
         currency: currency || null, page, page_size: 100 }));
       const decoded = record(JSON.parse(data.body));
       const payload = record(decoded.result ?? decoded);
@@ -457,10 +462,10 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       const entries = payload.instruments.flatMap((row) => option(row, clock()) ?? []).sort((a, b) => Number(b.active) - Number(a.active)
         || a.expiresAtMs - b.expiresAtMs || a.id.localeCompare(b.id));
       return { entries, pages: typeof pages === 'number' && Number.isSafeInteger(pages) && pages >= 0 ? pages : 1,
-        source: 'Derive', observedAtMs: data.observedAtMs };
+        source: testnet ? 'Derive Testnet' : 'Derive', observedAtMs: data.observedAtMs };
     },
-    async optionTicker(instrument: string): Promise<WorkspaceOptionTicker> {
-      const data = await fetchRead(`${DERIVE}get_ticker`, 10_000, JSON.stringify({ instrument_name: instrument }));
+    async optionTicker(instrument: string, testnet: boolean): Promise<WorkspaceOptionTicker> {
+      const data = await fetchRead(`${testnet ? DERIVE_TESTNET : DERIVE}get_ticker`, 10_000, JSON.stringify({ instrument_name: instrument }));
       const decoded = record(JSON.parse(data.body));
       const row = record(decoded.result ?? decoded);
       const at = row.t;
