@@ -46,7 +46,7 @@ function readBounds(input: Record<string, string>): Bounds | null {
     if (!text || !/^(?:0|[1-9]\d{0,9})(?:\.\d{1,18})?$/.test(text) || (text.split(".")[1]?.length ?? 0) > decimals) return null;
     result[id] = parseUnits(text, decimals);
   }
-  return result.minimumHealth >= 10n ** 18n && result.repayAtoms > 0n ? result : null;
+  return result.minimumHealth >= BigInt(10) ** BigInt(18) && result.repayAtoms > BigInt(0) ? result : null;
 }
 
 async function readRelease(client: PublicClient, address: Address, owner: Address) {
@@ -125,7 +125,7 @@ function TransitionForm({ client, address, owner, position, refresh }: {
         throw new Error("An allowance changed. Review the updated wallet action.");
       }
       const tx = approval ? { to: approval.token, value: "0", data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [address, approval.atoms] }) }
-        : aaveTransitionTransaction(address, { ...review, deadline: (await client.getBlock()).timestamp + 300n });
+        : aaveTransitionTransaction(address, { ...review, deadline: (await client.getBlock()).timestamp + BigInt(300) });
       await client.call({ account: owner, to: tx.to, data: tx.data });
       const current = getConnection(config);
       if (current.address?.toLowerCase() !== owner.toLowerCase() || current.chainId !== MARKET.chainId) throw new Error("The wallet or network changed.");

@@ -18,7 +18,7 @@ function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: Wo
   const outcome = priceAtoms(scenario);
   const premium = error ? null : priceAtoms(book?.ask);
   const payout = strike !== null && outcome !== null ? (option.kind === "put" ? strike - outcome : outcome - strike) : null;
-  const gross = payout === null ? null : payout > 0n ? payout : 0n;
+  const gross = payout === null ? null : payout > BigInt(0) ? payout : BigInt(0);
   const net = gross === null || premium === null ? null : gross - premium;
   const shown = (amount: bigint) => `${formatUnits(amount, 18)} ${option.quoteAsset}`;
   return <div className={styles.equityDetail}>

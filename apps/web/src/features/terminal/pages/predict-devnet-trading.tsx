@@ -47,8 +47,8 @@ function parseJournal(raw: string | null): Submission | null {
 function amountMicros(input: string) {
   if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,6})?$/.test(input)) return null;
   const [whole, fraction = ""] = input.split(".");
-  const atoms = BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
-  return atoms >= 1_000n && atoms <= 100_000_000n ? atoms.toString() : null;
+  const atoms = BigInt(whole!) * BigInt(1_000_000) + BigInt(fraction.padEnd(6, "0"));
+  return atoms >= BigInt(1_000) && atoms <= BigInt(100_000_000) ? atoms.toString() : null;
 }
 
 function amount(value: string | undefined) {

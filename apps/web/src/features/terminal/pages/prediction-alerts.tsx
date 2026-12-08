@@ -70,10 +70,13 @@ function markFired(alert: Alert) {
 
 export function EventAlertControls({ id, title, releaseAtMs, eventId, series }: { id: string; title: string; releaseAtMs: number | null; eventId: string; series?: Series }) {
   const alerts = useSyncExternalStore(subscribe, read, () => EMPTY);
-  const [threshold, setThreshold] = useState("50");
+  const [thresholdInput, setThreshold] = useState<string | null>(null);
   const alert = alerts.find((row) => row.id === id);
-  const [action, setAction] = useState<Action>(alert?.action ?? "event");
-  const [onPublication, setOnPublication] = useState(alert?.releaseSeries !== undefined);
+  const [actionInput, setAction] = useState<Action | null>(null);
+  const [publicationInput, setOnPublication] = useState<boolean | null>(null);
+  const threshold = thresholdInput ?? (alert?.askAtMostMicros ? String(alert.askAtMostMicros / 10_000) : "50");
+  const action = actionInput ?? alert?.action ?? "event";
+  const onPublication = publicationInput ?? alert?.releaseSeries !== undefined;
   const asks = releaseAtMs === null && /^(?:[1-9]|[1-9]\d)$/.test(threshold) ? Number(threshold) * 10_000 : null;
   const canSave = releaseAtMs === null ? asks !== null : releaseAtMs > Date.now();
   return <form className={styles.predictControls} onSubmit={(event) => {

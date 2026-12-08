@@ -36,7 +36,7 @@ async function readLoan(client: PublicClient, owner: Address) {
 }
 
 function loanAtoms(value: string, decimals: number) {
-  if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(value) || (value.split(".")[1]?.length ?? 0) > decimals) return 0n;
+  if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(value) || (value.split(".")[1]?.length ?? 0) > decimals) return BigInt(0);
   return parseUnits(value, decimals);
 }
 
@@ -77,9 +77,9 @@ function LoanControls({ client, owner }: { client: PublicClient | undefined; own
   const decimals = usesWeth ? 18 : 6;
   const atoms = loanAtoms(input, decimals);
   const balanceLimit = data ? choice === "supply" ? data.wethBalance : choice === "withdraw" ? data.supply
-    : choice === "repay" ? (data.debt < data.usdcBalance ? data.debt : data.usdcBalance) : null : 0n;
+    : choice === "repay" ? (data.debt < data.usdcBalance ? data.debt : data.usdcBalance) : null : BigInt(0);
   const needsApproval = data !== undefined && (choice === "supply" ? data.wethAllowance < atoms : choice === "repay" && data.usdcAllowance < atoms);
-  const valid = atoms > 0n && (balanceLimit === null || atoms <= balanceLimit) && data !== undefined && !loan.isError;
+  const valid = atoms > BigInt(0) && (balanceLimit === null || atoms <= balanceLimit) && data !== undefined && !loan.isError;
 
   async function submit() {
     if (!client || !valid || lock.current || pending !== null || !wallet.onChain("base")) return;
@@ -133,7 +133,7 @@ function LoanControls({ client, owner }: { client: PublicClient | undefined; own
     <dl className={styles.stats}><div><dt>Wallet WETH</dt><dd>{shown(data?.wethBalance, 18)}</dd></div>
       <div><dt>Wallet test USDC</dt><dd>{shown(data?.usdcBalance, 6)}</dd></div><div><dt>Supplied WETH</dt><dd>{shown(data?.supply, 18)}</dd></div>
       <div><dt>Variable debt (test USDC)</dt><dd>{shown(data?.debt, 6)}</dd></div>
-      <div><dt>Health factor</dt><dd>{data?.totalDebt === 0n ? "No debt" : shown(data?.health, 18)}</dd></div></dl>
+      <div><dt>Health factor</dt><dd>{data?.totalDebt === BigInt(0) ? "No debt" : shown(data?.health, 18)}</dd></div></dl>
     {loan.isError ? <p className={styles.notice}>Aave pool or reserve data couldn&apos;t be verified.</p> : null}
     <div className={styles.predictControls}>
       <label className={styles.field}>Action <select value={choice} disabled={busy || pending !== null} onChange={(e) => { setChoice(e.target.value as AaveSepoliaAction); setInput(""); }}>

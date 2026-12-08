@@ -55,17 +55,17 @@ export function PortfolioProtectionScenario({ baseUrl, onUseLoss }: { baseUrl: s
   const validShock = /^-?\d{1,3}$/.test(shock) && Number(shock) > -100 && Number(shock) <= 500;
   const result = validShock && group ? stressPortfolio(group.positions, {
     scenarioId: "event-protection-preview",
-    priceShocksBps: group.underlyingIds.map((underlyingId) => ({ underlyingId, shockBps: BigInt(shock) * 100n })),
-    closeCostMultiplierBps: 10_000n,
+    priceShocksBps: group.underlyingIds.map((underlyingId) => ({ underlyingId, shockBps: BigInt(shock) * BigInt(100) })),
+    closeCostMultiplierBps: BigInt(10_000),
     failedDependencyIds: [],
   }, group.accountingAsset) : null;
   const symbol = group ? marketAssetLabel(group.accountingAsset.assetId).toUpperCase() : null;
   let lossUsd: string | null = null;
   if (result && group && symbol === "USDC") {
-    const atoms = result.lossQuoteAtoms > 0n ? result.lossQuoteAtoms : 0n;
-    const scale = 10n ** BigInt(group.accountingAsset.decimals);
-    const cents = (atoms * 100n + scale - 1n) / scale;
-    if (cents < 100_000_000_000n) lossUsd = `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+    const atoms = result.lossQuoteAtoms > BigInt(0) ? result.lossQuoteAtoms : BigInt(0);
+    const scale = BigInt(10) ** BigInt(group.accountingAsset.decimals);
+    const cents = (atoms * BigInt(100) + scale - BigInt(1)) / scale;
+    if (cents < BigInt(100_000_000_000)) lossUsd = `${cents / BigInt(100)}.${(cents % BigInt(100)).toString().padStart(2, "0")}`;
   }
   if (!solana && !evm) return <p className={styles.caption}>Connect a wallet to include observed package positions in the scenario.</p>;
   if (!group) return <p className={styles.caption}>{portfolio.loading ? "Reading portfolio exposures" : "No verified portfolio scenario is available. Enter a loss estimate above."}</p>;

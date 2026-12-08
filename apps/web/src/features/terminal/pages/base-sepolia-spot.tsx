@@ -41,8 +41,8 @@ type Fill = { spent: bigint; received: bigint; gas: bigint };
 
 function observedSwap(receipt: Awaited<ReturnType<PublicClient["getTransactionReceipt"]>>, owner: Address, quote: Quote): Fill | null {
   const { input, output } = baseSepoliaSpotAssets(quote.side);
-  let spent = 0n;
-  let received = 0n;
+  let spent = BigInt(0);
+  let received = BigInt(0);
   for (const log of receipt.logs) {
     if (!same(log.address, input.address) && !same(log.address, output.address)) continue;
     try {
@@ -51,7 +51,8 @@ function observedSwap(receipt: Awaited<ReturnType<PublicClient["getTransactionRe
       if (same(log.address, output.address) && same(args.to, owner) && same(args.from, MARKET.pool.address)) received += args.value;
     } catch { continue; }
   }
-  return spent === quote.amountIn && received >= quote.minOut ? { spent, received, gas: receipt.gasUsed * receipt.effectiveGasPrice } : null;
+  return spent > BigInt(0) && spent <= quote.amountIn && received >= quote.minOut
+    ? { spent, received, gas: receipt.gasUsed * receipt.effectiveGasPrice } : null;
 }
 
 export function BaseSepoliaSpot() {
@@ -84,7 +85,7 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
     return readAccount(client, owner);
   }, refetchInterval: 30_000, retry: false });
   const atoms = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(size) && (size.split(".")[1]?.length ?? 0) <= input.decimals
-    ? parseUnits(size, input.decimals) : 0n;
+    ? parseUnits(size, input.decimals) : BigInt(0);
   const balance = snapshot.data?.[side === "buy" ? 1 : 0];
   const enough = balance !== undefined && atoms <= balance;
 
@@ -96,7 +97,8 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
       const receipt = await client.getTransactionReceipt({ hash });
       const fill = observedSwap(receipt, owner, submission.quote);
       setResult({ hash, fill, side: submission.quote.side });
-      setStatus(fill ? "Spot trade confirmed." : "Transaction confirmed. The expected token transfers could not be reconciled.");
+      setStatus(fill ? fill.spent < submission.quote.amountIn ? "Spot trade confirmed with a partial input fill." : "Spot trade confirmed."
+        : "Transaction confirmed. The expected token transfers could not be reconciled.");
       setQuote(null);
     } else setStatus("Allowance confirmed. Review the quote before signing the trade.");
     setPending(null);
@@ -115,10 +117,10 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
       if (action === "quote") {
         setQuote(null);
         const [expected] = await client.readContract({ address: MARKET.quoter.address, abi: BASE_SPOT_QUOTER_ABI,
-          functionName: "quoteExactInputSingle", args: [{ tokenIn: input.address, tokenOut: output.address, amountIn: atoms, fee: MARKET.fee, sqrtPriceLimitX96: 0n }] });
-        const minOut = expected * (10_000n - BigInt(slippage)) / 10_000n;
-        if (minOut <= 0n) throw new Error("The pool cannot quote this size.");
-        setQuote({ side, amountIn: atoms, expectedOut: expected, minOut, deadline: block.timestamp + 180n });
+          functionName: "quoteExactInputSingle", args: [{ tokenIn: input.address, tokenOut: output.address, amountIn: atoms, fee: MARKET.fee, sqrtPriceLimitX96: BigInt(0) }] });
+        const minOut = expected * (BigInt(10_000) - BigInt(slippage)) / BigInt(10_000);
+        if (minOut <= BigInt(0)) throw new Error("The pool cannot quote this size.");
+        setQuote({ side, amountIn: atoms, expectedOut: expected, minOut, deadline: block.timestamp + BigInt(180) });
         return;
       }
       if (!quote || quote.side !== side || quote.amountIn !== atoms) return;
@@ -147,7 +149,7 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
   const filled = result?.fill;
   const resultAssets = result ? baseSepoliaSpotAssets(result.side) : null;
   return <>
-    <form className={styles.predictControls} onSubmit={(event) => { event.preventDefault(); if (atoms > 0n && !busy && !pending) void run("quote"); }}>
+    <form className={styles.predictControls} onSubmit={(event) => { event.preventDefault(); if (atoms > BigInt(0) && !busy && !pending) void run("quote"); }}>
       <label className={styles.field}>Side <select value={side} disabled={busy || pending !== null} onChange={(e) => {
         const value = e.target.value === "sell" ? "sell" : "buy";
         setSide(value); setSize(value === "buy" ? "25" : "0.005"); setQuote(null);
@@ -156,11 +158,11 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
       <label className={styles.field}>Slippage <select value={slippage} disabled={busy || pending !== null} onChange={(e) => { setSlippage(e.target.value); setQuote(null); }}>
         <option value="25">0.25%</option><option value="50">0.50%</option><option value="100">1.00%</option>
       </select></label>
-      <button type="submit" disabled={busy || pending !== null || atoms === 0n}>Preview swap</button>
+      <button type="submit" disabled={busy || pending !== null || atoms === BigInt(0)}>Preview swap</button>
     </form>
     {snapshot.data ? <p className={styles.caption}>Wallet: {formatUnits(snapshot.data[0], 18)} WETH / {formatUnits(snapshot.data[1], 6)} Naryx test USDC. <Link href="/portfolio#balances-title">Get test funds</Link></p> : null}
     {quote ? <div className={styles.predictReview}>
-      <dl className={styles.stats}><div><dt>Spend</dt><dd>{formatUnits(quote.amountIn, input.decimals)} {input.symbol}</dd></div>
+      <dl className={styles.stats}><div><dt>Maximum input</dt><dd>{formatUnits(quote.amountIn, input.decimals)} {input.symbol}</dd></div>
         <div><dt>Expected output</dt><dd>{formatUnits(quote.expectedOut, output.decimals)} {output.symbol}</dd></div>
         <div><dt>Minimum output</dt><dd>{formatUnits(quote.minOut, output.decimals)} {output.symbol}</dd></div></dl>
       <p>Quote expires {new Date(Number(quote.deadline) * 1_000).toLocaleTimeString()}. The pool&apos;s 0.05% fee is included. Network gas is separate.</p>
