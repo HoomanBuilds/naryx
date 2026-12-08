@@ -38,6 +38,7 @@ const OFFICIAL_NEWS = [
 ] as const;
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const XSTOCKS_CATALOGUE_PAGES = 24;
+const XSTOCKS_PAGE_CONCURRENCY = 4;
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
@@ -420,15 +421,18 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     const assets = new Map(first.assets.map((asset) => [asset.symbol, asset]));
     let observedAtMs = first.observedAtMs;
     let complete = !first.more;
-    if (first.more) {
-      const rest = await Promise.allSettled(Array.from({ length: XSTOCKS_CATALOGUE_PAGES - 1 }, (_, i) => loadPage(i + 1)));
-      let missingPage = false;
+    let missingPage = false;
+    for (let offset = 1; first.more && offset < XSTOCKS_CATALOGUE_PAGES; offset += XSTOCKS_PAGE_CONCURRENCY) {
+      const length = Math.min(XSTOCKS_PAGE_CONCURRENCY, XSTOCKS_CATALOGUE_PAGES - offset);
+      const rest = await Promise.allSettled(Array.from({ length }, (_, index) => loadPage(offset + index)));
+      let ended = false;
       for (const page of rest) {
         if (page.status === 'rejected') { missingPage = true; continue; }
         observedAtMs = Math.min(observedAtMs, page.value.observedAtMs);
         for (const asset of page.value.assets) assets.set(asset.symbol, asset);
-        if (!page.value.more) { complete = !missingPage; break; }
+        if (!page.value.more) { complete = !missingPage; ended = true; break; }
       }
+      if (ended) break;
     }
     return { source: 'xStocks', observedAtMs, entries: [...assets.values()], complete };
   }

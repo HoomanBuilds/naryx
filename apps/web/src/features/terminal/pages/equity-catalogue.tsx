@@ -70,7 +70,7 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
     {data && assets.length === 0 ? <p className={styles.notice}>No matching {issuer} instruments.</p> : null}
     {isOndo && ondo.data?.feed === null ? <p className={styles.notice}>The Ondo catalogue requires issuer data access. <a href="https://ondo.finance/global-markets" target="_blank" rel="noreferrer">View Ondo Global Markets</a></p> : null}
     {data ? <p className={styles.caption}>{assets.length.toLocaleString()} instruments / Observed {new Date(data.observedAtMs).toLocaleString()}</p> : null}
-    {!isOndo && xstocks.data?.complete === false ? <p className={styles.caption}>The issuer catalogue has more pages than this view loaded.</p> : null}
+    {!isOndo && xstocks.data?.complete === false ? <p className={styles.caption}>Showing a partial issuer catalogue.</p> : null}
     {detail ? isOndo ? <div className={styles.equityDetail}>
       <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
       <dl className={styles.stats}><div><dt>Underlying</dt><dd>{detail.underlyingSymbol}</dd></div>
