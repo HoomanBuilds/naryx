@@ -237,6 +237,8 @@ The command reads finalized Devnet program identity and existing market accounts
 
 The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
 
+Makers can open the market's Liquidity tab to supply up to 100 mock USDC per deposit. Portfolio links to owned LP positions. Before resolution, withdrawal burns the reviewed share amount and returns outcome tokens. Matched YES and NO tokens redeem one-for-one for mock USDC. After resolution, LP holders can collect accrued outcome tokens and claim the winning payout in Trade. LP share and withdrawal amounts shown in previews are simulation results. The external venue does not have a minimum-output argument for these LP instructions.
+
 ## Cross-domain wallet approval proxy
 
 `NARYX_CROSS_DOMAIN_APPROVAL_ORIGIN` optionally enables two terminal routes:

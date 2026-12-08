@@ -4,21 +4,24 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSolanaWallet } from "@/features/wallet/solana-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
-import { getOutcomeQuote, reviewOutcomeTransaction, type OutcomeAction, type OutcomeQuote } from "./predict-wallet-flow";
+import { getLiquidityQuote, getOutcomeQuote, reviewLiquidityTransaction, reviewOutcomeTransaction,
+  type LiquidityAction, type LiquidityQuote, type OutcomeAction, type OutcomeQuote } from "./predict-wallet-flow";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
 type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null;
   referenceEventId: string | null; referenceMarketId?: string | null };
 type Protection = { side: "yes" | "no"; loss: string };
-type Position = { collateralMicros: string; yesMicros: string; noMicros: string; outcome: string | null };
-type Submission = { signature: string; lastValidBlockHeight: number };
+type Position = { collateralMicros: string; yesMicros: string; noMicros: string; outcome: string | null; liquidityShares?: string };
+type Submission = { signature: string; lastValidBlockHeight: number; purpose?: "liquidity" };
 type Confirmation = { state: "pending" | "expired" | "failed" | "confirmed"; feeLamports: number | null;
   collateralChangeMicros?: string | null; yesChangeMicros?: string | null; noChangeMicros?: string | null };
 
 const STORAGE_EVENT = "naryx-predict-submission";
 const pendingInMemory = new Map<string, string>();
 const ACTION_TEXT: Record<OutcomeAction, string> = { buyYes: "Buy YES", buyNo: "Buy NO", sellYes: "Sell YES", sellNo: "Sell NO", claim: "Claim payout" };
+const LIQUIDITY_TEXT: Record<LiquidityAction, string> = { deposit: "Supply liquidity", withdraw: "Withdraw all shares",
+  claimResiduals: "Collect accrued tokens", redeemPair: "Redeem YES + NO pairs" };
 
 function subscribe(listener: () => void) {
   window.addEventListener(STORAGE_EVENT, listener);
@@ -58,6 +61,13 @@ function amount(value: string | undefined) {
   const digits = value.padStart(7, "0");
   const decimals = digits.slice(-6).replace(/0+$/, "");
   return `${BigInt(digits.slice(0, -6)).toLocaleString()}${decimals ? `.${decimals}` : ""}`;
+}
+
+function sharesLabel(raw: string | undefined) {
+  if (!raw || !/^\d{1,39}$/.test(raw)) return "Unavailable";
+  const shares = BigInt(raw);
+  const displayAtoms = (shares * BigInt(1_000_000)) >> BigInt(64);
+  return shares > BigInt(0) && displayAtoms === BigInt(0) ? "<0.000001" : amount(displayAtoms.toString());
 }
 
 function formattedLoss(atoms: bigint) {
@@ -146,7 +156,7 @@ function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: 
     {!wallet.canSignAndSendV0 ? <p className={styles.notice}>Select a wallet that can sign Solana Devnet v0 transactions.</p> : null}
     {quote ? <div className={styles.predictReview}>
       <strong>{ACTION_TEXT[quote.action]}</strong>
-      <p>Expected output {amount(quote.expectedOutMicros)}. {quote.action === "claim" ? "Claim amount" : "Minimum output"} {amount(quote.minOutMicros)}.</p>
+      <p>Expected output {amount(quote.expectedOutMicros)}. {quote.action === "claim" ? "The venue settles the wallet's full YES and NO balances for this market." : `Minimum output ${amount(quote.minOutMicros)}.`}</p>
       <p>{quote.action === "claim" || quote.action.startsWith("sell") ? "Output in mock USDC." : "Output in outcome contracts."} Wallet approval includes Devnet transaction fees and any token-account rent.</p>
       {protection ? <>
         <p>Spend {amount(quote.inputMicros)} mock USDC. If {protection.side.toUpperCase()} wins, each held contract pays 1 mock USDC. If it loses, payout is zero.</p>
@@ -159,17 +169,118 @@ function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: 
       <div className={styles.actionRow}><button type="button" disabled={!usable || !position.data || !!position.error} onClick={() => void approve()}>Sign on Devnet</button>
         <button type="button" disabled={busy} onClick={() => setQuote(null)}>Cancel</button></div>
     </div> : null}
-    {journal ? <p className={styles.notice} role="status">{confirmation.data?.state === "confirmed" ? "Confirmed on Devnet"
+    {journal && journal.purpose !== "liquidity" ? <p className={styles.notice} role="status">{confirmation.data?.state === "confirmed" ? "Confirmed on Devnet"
       : confirmation.data?.state === "failed" ? "The transaction failed on Devnet"
         : confirmation.data?.state === "expired" ? "Expired before confirmation" : "Waiting for Devnet confirmation"}. {" "}
       <a href={`https://explorer.solana.com/tx/${journal.signature}?cluster=devnet`} target="_blank" rel="noreferrer">View transaction</a>
       {confirmation.data?.feeLamports != null ? ` / Fee ${confirmation.data.feeLamports.toLocaleString()} lamports` : ""}</p> : null}
-    {confirmation.data?.state === "confirmed" ? <dl className={styles.stats}>
+    {journal?.purpose !== "liquidity" && confirmation.data?.state === "confirmed" ? <dl className={styles.stats}>
       {([["Mock USDC change", confirmation.data.collateralChangeMicros], ["YES change", confirmation.data.yesChangeMicros], ["NO change", confirmation.data.noChangeMicros]] as const).map(([label, delta]) => (
         <div key={label}><dt>{label}</dt><dd>{delta == null ? "Unavailable" : delta.startsWith("-") ? `-${amount(delta.slice(1))}` : amount(delta)}</dd></div>
       ))}
     </dl> : null}
-    {protection && confirmation.data?.state === "confirmed" ? <Link href="/portfolio#prediction-holdings">Manage contracts in Portfolio</Link> : null}
+    {protection && journal?.purpose !== "liquidity" && confirmation.data?.state === "confirmed" ? <Link href="/portfolio#prediction-holdings">Manage contracts in Portfolio</Link> : null}
+    {error ? <p className={styles.notice} role="alert">{error}</p> : null}
+  </div>;
+}
+
+function PredictLiquidityTicket({ baseUrl, market, owner, openTrade }: { baseUrl: string; market: Market; owner: string; openTrade: () => void }) {
+  const wallet = useSolanaWallet();
+  const key = `naryx.predict.devnet.${market.address}.${owner}`;
+  const read = useCallback(() => readJournal(key), [key]);
+  const journal = parseJournal(useSyncExternalStore(subscribe, read, () => null));
+  const params = new URLSearchParams({ market: market.address, owner });
+  const position = useMarketWorkspace<Position>(baseUrl, `/v1/workspace/predict/position?${params}`, 12_000);
+  const confirmPath = journal ? `/v1/workspace/predict/status?${new URLSearchParams({ ...Object.fromEntries(params),
+    signature: journal.signature, lastValidBlockHeight: String(journal.lastValidBlockHeight) })}` : null;
+  const confirmation = useMarketWorkspace<Confirmation>(baseUrl, confirmPath, 5_000);
+  const pending = journal !== null && (confirmation.data === null || confirmation.data.state === "pending");
+  const [choice, setChoice] = useState<LiquidityAction>("deposit");
+  const [size, setSize] = useState("5");
+  const [quote, setQuote] = useState<LiquidityQuote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const lock = useRef(false);
+  const active = useRef(false);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+
+  const shareAtoms = position.data?.liquidityShares;
+  const hasShares = !!shareAtoms && /^[1-9]\d{0,38}$/.test(shareAtoms);
+  const yes = BigInt(position.data?.yesMicros ?? "0");
+  const no = BigInt(position.data?.noMicros ?? "0");
+  const maximumPair = yes < no ? yes : no;
+  const outcome = position.data?.outcome ?? market.outcome;
+  const open = outcome === null && Date.now() < market.closeAtMs;
+  const actions: LiquidityAction[] = [];
+  if (open) actions.push("deposit");
+  if (hasShares && outcome === null) actions.push("withdraw");
+  if (hasShares) actions.push("claimResiduals");
+  if (maximumPair > BigInt(0)) actions.push("redeemPair");
+  const selected = actions.includes(choice) ? choice : actions[0];
+  const atoms = selected === "deposit" ? amountMicros(size) : selected === "withdraw" ? shareAtoms : selected === "redeemPair" ? maximumPair.toString() : "0";
+  const usable = wallet.canSignAndSendV0 && !!position.data && !position.error && !busy && !pending && !!selected && !!atoms;
+
+  async function submit(sign: boolean) {
+    if (!usable || !atoms || !selected || lock.current || (sign && (!quote || quote.action !== selected || quote.amountAtoms !== atoms))) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!sign) {
+        setQuote(null);
+        setQuote(await getLiquidityQuote(baseUrl, { market: market.address, owner, action: selected, amountAtoms: atoms }));
+      } else if (quote) {
+        const bytes = await reviewLiquidityTransaction(quote);
+        if (!active.current) return;
+        const signature = await wallet.signAndSend(bytes);
+        writeJournal(key, { signature, lastValidBlockHeight: quote.lastValidBlockHeight, purpose: "liquidity" });
+        setQuote(null);
+      }
+    } catch (cause) {
+      setQuote(null);
+      setError(cause instanceof Error ? cause.message : "Liquidity action unavailable");
+    } finally { lock.current = false; setBusy(false); }
+  }
+
+  return <div className={styles.predictTicket}>
+    <dl className={styles.stats}>
+      <div><dt>Mock USDC</dt><dd>{amount(position.data?.collateralMicros)}</dd></div>
+      <div><dt>Pool shares</dt><dd>{sharesLabel(shareAtoms)}</dd></div>
+      <div><dt>YES / NO</dt><dd>{amount(position.data?.yesMicros)} / {amount(position.data?.noMicros)}</dd></div>
+    </dl>
+    {position.loading ? <p className={styles.notice}>Reading your liquidity position.</p> : null}
+    {position.error ? <p className={styles.notice}>Your liquidity position is unavailable.</p> : null}
+    {position.data && !actions.length ? <p className={styles.notice}>There is no available liquidity action for this wallet and market.</p> : null}
+    {selected ? <div className={styles.predictControls}>
+      <label className={styles.field}>Action <select value={selected} disabled={busy || pending} onChange={(e) => { setChoice(e.target.value as LiquidityAction); setQuote(null); }}>
+        {actions.map((entry) => <option value={entry} key={entry}>{LIQUIDITY_TEXT[entry]}</option>)}
+      </select></label>
+      {selected === "deposit" ? <label className={styles.field}>Mock USDC <input inputMode="decimal" value={size} maxLength={10}
+        onChange={(e) => { setSize(e.target.value); setQuote(null); }} disabled={busy || pending} /></label> : null}
+      <button type="button" disabled={!usable} onClick={() => void submit(false)}>{busy ? "Working" : "Preview liquidity action"}</button>
+    </div> : null}
+    {selected === "withdraw" ? <p className={styles.caption}>Withdrawal burns your reviewed share amount for YES and NO tokens. You can redeem matched pairs for mock USDC.</p> : null}
+    {selected === "claimResiduals" ? <p className={styles.caption}>Collect accrued outcome tokens. After resolution, use Trade to claim the winning payout.</p> : null}
+    {selected === "redeemPair" ? <p className={styles.caption}>Redeem {amount(maximumPair.toString())} matched pairs at one mock USDC per pair.</p> : null}
+    {quote ? <div className={styles.predictReview}>
+      <strong>{LIQUIDITY_TEXT[quote.action]}</strong>
+      <dl className={styles.metrics}>
+        <div><dt>Mock USDC change</dt><dd>{formattedLoss(BigInt(quote.cashChange))}</dd></div>
+        <div><dt>YES / NO change</dt><dd>{formattedLoss(BigInt(quote.yesChange))} / {formattedLoss(BigInt(quote.noChange))}</dd></div>
+        <div><dt>Pool share change</dt><dd>{quote.shareChange.startsWith("-") ? `-${sharesLabel(quote.shareChange.slice(1))}` : sharesLabel(quote.shareChange)}</dd></div>
+      </dl>
+      <p>Share and token changes are simulated. Wallet approval includes Devnet transaction fees and any account rent.</p>
+      <div className={styles.actionRow}><button type="button" disabled={!usable || quote.amountAtoms !== atoms || quote.action !== selected}
+        onClick={() => void submit(true)}>Sign on Devnet</button><button type="button" disabled={busy} onClick={() => setQuote(null)}>Cancel</button></div>
+    </div> : null}
+    {pending || journal?.purpose === "liquidity" ? <p className={styles.notice} role="status">{confirmation.data?.state === "confirmed" ? "Confirmed on Devnet"
+      : confirmation.data?.state === "failed" ? "Transaction failed on Devnet" : confirmation.data?.state === "expired" ? "Expired before confirmation"
+        : "Waiting for Devnet confirmation"}. {journal ? <a href={`https://explorer.solana.com/tx/${journal.signature}?cluster=devnet`} target="_blank" rel="noreferrer">View transaction</a> : null}</p> : null}
+    {journal?.purpose === "liquidity" && confirmation.data?.state === "confirmed" ? <dl className={styles.stats}>
+      {([["Mock USDC change", confirmation.data.collateralChangeMicros], ["YES change", confirmation.data.yesChangeMicros], ["NO change", confirmation.data.noChangeMicros]] as const)
+        .map(([label, delta]) => <div key={label}><dt>{label}</dt><dd>{delta == null ? "Unavailable" : formattedLoss(BigInt(delta))}</dd></div>)}
+    </dl> : null}
+    {outcome === "yes" || outcome === "no" ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={openTrade}>Review winning payout</button></div> : null}
     {error ? <p className={styles.notice} role="alert">{error}</p> : null}
   </div>;
 }
@@ -200,11 +311,13 @@ export function PredictEventProtection({ baseUrl, eventId, marketId, side, loss 
   </section>;
 }
 
-export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket }: { baseUrl: string | null; referenceEventId: string | null; initialMarket: string | null }) {
+export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket, initialLiquidity }: { baseUrl: string | null;
+  referenceEventId: string | null; initialMarket: string | null; initialLiquidity: boolean }) {
   const markets = useMarketWorkspace<{ markets: Market[] }>(baseUrl, "/v1/workspace/predict/markets", 45_000);
   const wallet = useSolanaWallet();
   const modal = useWalletModal();
   const [selected, select] = useState(initialMarket);
+  const [liquidity, setLiquidity] = useState(initialLiquidity);
   const available = markets.data?.markets ?? [];
   const linked = referenceEventId === null ? undefined : available.find((entry) => entry.referenceEventId === referenceEventId);
   const market = selected ? available.find((entry) => entry.address === selected) : linked ?? available[0];
@@ -230,8 +343,13 @@ export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket 
         <p>Trading closes {new Date(market.closeAtMs).toLocaleString()}. Resolver {market.authority}.</p>
         <a href={`https://explorer.solana.com/address/${market.address}?cluster=devnet`} target="_blank" rel="noreferrer">Market account</a>
       </details>
+      <div className={`${styles.segments} ${styles.predictControls}`}>
+        <button type="button" aria-pressed={!liquidity} onClick={() => setLiquidity(false)}>Trade</button>
+        <button type="button" aria-pressed={liquidity} onClick={() => setLiquidity(true)}>Liquidity</button>
+      </div>
       {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("solana")}>Connect Solana wallet</button></div>
-        : baseUrl ? <PredictMarketTicket baseUrl={baseUrl} market={market} owner={owner} key={`${market.address}:${owner}`} /> : null}
+        : baseUrl ? liquidity ? <PredictLiquidityTicket baseUrl={baseUrl} market={market} owner={owner} key={`${market.address}:${owner}`} openTrade={() => setLiquidity(false)} />
+          : <PredictMarketTicket baseUrl={baseUrl} market={market} owner={owner} key={`${market.address}:${owner}`} /> : null}
     </> : null}
   </section>;
 }
@@ -252,10 +370,14 @@ export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
       const open = row.outcome === null && Date.now() < row.closeAtMs;
       const link = new URLSearchParams({ predict: row.address, ...(row.referenceEventId ? { event: row.referenceEventId } : {}),
         ...(row.referenceMarketId ? { outcome: row.referenceMarketId } : {}) });
+      const lp = !!row.liquidityShares && /^[1-9]\d*$/.test(row.liquidityShares);
+      const liquidityLink = new URLSearchParams(link);
+      liquidityLink.set("predictView", "liquidity");
       return <div key={row.address} className={styles.exposureRow}>
         <strong>{row.title}</strong><span>YES {amount(row.yesMicros)} / NO {amount(row.noMicros)}</span>
         <span>{row.outcome ? `Resolved ${row.outcome.toUpperCase()}` : open ? "Trading open" : "Awaiting resolution"}</span>
         <Link href={`/events?${link}#predict-devnet`}>{claimable ? "Open claim" : open ? "Manage position" : "Review market"}</Link>
+        {lp ? <><span>Pool shares {sharesLabel(row.liquidityShares)}</span><Link href={`/events?${liquidityLink}#predict-devnet`}>Manage liquidity</Link></> : null}
       </div>;
     }) : null}
   </section>;

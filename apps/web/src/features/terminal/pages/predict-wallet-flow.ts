@@ -1,7 +1,9 @@
+import { address, getAddressEncoder, getProgramDerivedAddress } from "@solana/addresses";
 import { getCompiledTransactionMessageDecoder } from "@solana/transaction-messages";
 import { getTransactionDecoder } from "@solana/transactions";
 
 export type OutcomeAction = "buyYes" | "buyNo" | "sellYes" | "sellNo" | "claim";
+export type LiquidityAction = "deposit" | "withdraw" | "claimResiduals" | "redeemPair";
 export type OutcomeQuote = {
   programId: string;
   collateralMint: string;
@@ -18,6 +20,11 @@ export type OutcomeQuote = {
   transaction: string | null;
 };
 
+type PredictTransaction = Pick<OutcomeQuote, "programId" | "collateralMint" | "yesMint" | "noMint" | "market" | "owner"
+  | "expiresAtMs" | "lastValidBlockHeight" | "transaction">;
+export type LiquidityQuote = PredictTransaction & { action: LiquidityAction; amountAtoms: string; cashChange: string;
+  yesChange: string; noChange: string; shareChange: string };
+
 const PROGRAM = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
 const COLLATERAL = "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -27,6 +34,10 @@ const SYSTEM = "11111111111111111111111111111111";
 const DIRECTIONS = { buyYes: 0, buyNo: 1, sellYes: 2, sellNo: 3 } as const;
 const SWAP = [248, 198, 158, 145, 225, 117, 135, 200];
 const CLAIM = [161, 215, 24, 59, 14, 236, 242, 221];
+const LP_DISCRIMINATORS = {
+  deposit: [245, 99, 59, 25, 151, 71, 233, 249], withdraw: [149, 158, 33, 185, 47, 243, 253, 31],
+  claimResiduals: [245, 137, 197, 230, 204, 93, 183, 28], redeemPair: [157, 102, 125, 192, 31, 48, 165, 114],
+} as const;
 
 export async function getOutcomeQuote(base: string, order: { market: string; owner: string; action: OutcomeAction; amountMicros: string; minOutMicros: string | null }) {
   const response = await fetch(`${base.replace(/\/$/, "")}/v1/workspace/predict/prepare`, {
@@ -45,7 +56,7 @@ export async function getOutcomeQuote(base: string, order: { market: string; own
   return quote;
 }
 
-export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
+function reviewPredictEnvelope(quote: PredictTransaction) {
   if (!quote.transaction || Date.now() >= quote.expiresAtMs) throw new Error("Get a fresh quote before signing.");
   const bytes = Uint8Array.from(atob(quote.transaction), (character) => character.charCodeAt(0));
   if (bytes.length > 1232) throw new Error("Unexpected Devnet transaction size.");
@@ -72,10 +83,13 @@ export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
     return accounts[1];
   });
 
-  const accounts = action.accountIndices?.map(key);
+  return { bytes, atas, accounts: action.accountIndices?.map(key), data: action.data };
+}
+
+export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
+  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote);
   const kind = quote.action;
   const claim = kind === "claim";
-  const data = action.data;
   if (!accounts || !data || accounts.length !== (claim ? 10 : 12) || accounts[0] !== quote.owner || accounts[1] !== quote.market
     || accounts[2] !== COLLATERAL || accounts[3] !== quote.yesMint || accounts[4] !== quote.noMint
     || accounts[6] !== atas[claim ? 1 : 0] || accounts[7] !== atas[claim ? 2 : 1] || accounts[8] !== atas[claim ? 0 : 2]
@@ -85,5 +99,54 @@ export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
   if (claim ? view.getBigUint64(8, true).toString() !== quote.minOutMicros
     : data[8] !== DIRECTIONS[kind] || view.getBigUint64(9, true).toString() !== quote.inputMicros
       || view.getBigUint64(17, true).toString() !== quote.minOutMicros) throw new Error("The prediction instruction changed the amounts you approved.");
+  return bytes;
+}
+
+export async function getLiquidityQuote(base: string, order: { market: string; owner: string; action: LiquidityAction; amountAtoms: string }) {
+  const response = await fetch(`${base.replace(/\/$/, "")}/v1/workspace/predict/prepare-liquidity`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order), signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error("PREDICT could not prepare this action. Check your Devnet balances and the market status.");
+  const quote = await response.json() as LiquidityQuote;
+  if (quote.programId !== PROGRAM || quote.collateralMint !== COLLATERAL || quote.market !== order.market
+    || quote.owner !== order.owner || quote.action !== order.action || quote.amountAtoms !== order.amountAtoms
+    || !Number.isSafeInteger(quote.expiresAtMs) || quote.expiresAtMs <= Date.now()
+    || !Number.isSafeInteger(quote.lastValidBlockHeight) || quote.lastValidBlockHeight < 1 || typeof quote.transaction !== "string"
+    || ![quote.cashChange, quote.yesChange, quote.noChange, quote.shareChange].every((delta) => typeof delta === "string" && /^-?\d{1,39}$/.test(delta))) {
+    throw new Error("The prepared liquidity action does not match the request.");
+  }
+  return quote;
+}
+
+export async function reviewLiquidityTransaction(quote: LiquidityQuote) {
+  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote);
+  const encode = getAddressEncoder();
+  const marketSeed = encode.encode(address(quote.market));
+  const ownerSeed = encode.encode(address(quote.owner));
+  const venuePda = (seed: string, owner = false) => getProgramDerivedAddress({ programAddress: address(PROGRAM),
+    seeds: owner ? [seed, marketSeed, ownerSeed] : [seed, marketSeed] });
+  const ataPda = (mint: string) => getProgramDerivedAddress({ programAddress: address(ATA),
+    seeds: [ownerSeed, encode.encode(address(TOKEN)), encode.encode(address(mint))] });
+  const [[yes], [no], [vault], [lp]] = await Promise.all([venuePda("yes_mint"), venuePda("no_mint"), venuePda("vault"), venuePda("lp", true)]);
+  const [[userCash], [userYes], [userNo]] = await Promise.all([ataPda(COLLATERAL), ataPda(yes), ataPda(no)]);
+  if (quote.yesMint !== yes || quote.noMint !== no || atas[0] !== userCash || atas[1] !== userYes || atas[2] !== userNo) {
+    throw new Error("Unexpected prediction liquidity token accounts.");
+  }
+  const ownerMarket = [quote.owner, quote.market];
+  const expected = {
+    deposit: [...ownerMarket, COLLATERAL, vault, userCash, lp, SYSTEM, TOKEN],
+    withdraw: [...ownerMarket, COLLATERAL, yes, no, lp, userYes, userNo, TOKEN],
+    claimResiduals: [...ownerMarket, yes, no, lp, userYes, userNo, TOKEN],
+    redeemPair: [...ownerMarket, COLLATERAL, yes, no, vault, userYes, userNo, userCash, TOKEN],
+  }[quote.action];
+  const length = quote.action === "withdraw" ? 24 : quote.action === "claimResiduals" ? 8 : 16;
+  if (!accounts || accounts.length !== expected.length || !expected.every((account, index) => accounts[index] === account)
+    || !data || data.length !== length || !LP_DISCRIMINATORS[quote.action].every((byte, index) => data[index] === byte)) {
+    throw new Error("The instruction does not match the reviewed liquidity action.");
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const amount = length === 8 ? BigInt(0) : view.getBigUint64(8, true);
+  const exact = length === 24 ? amount + (view.getBigUint64(16, true) << BigInt(64)) : amount;
+  if (exact.toString() !== quote.amountAtoms || Date.now() >= quote.expiresAtMs) throw new Error("The amount changed or the review expired.");
   return bytes;
 }

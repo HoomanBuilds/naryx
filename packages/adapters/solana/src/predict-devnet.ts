@@ -7,6 +7,7 @@ import {
   ComputeBudgetProgram, PublicKey, TransactionMessage, VersionedTransaction, type TransactionInstruction,
 } from '@solana/web3.js';
 import { createBoundedSolanaConnection } from './bounded-connection.js';
+import type { AccountInfo } from '@solana/web3.js';
 import {
   captureSolanaDevnetProgramIdentity, ConnectionSolanaDeploymentIdentityReadPort, verifySolanaDevnetDeploymentIdentity,
   type SolanaDevnetProgramExpectation,
@@ -22,6 +23,7 @@ const require = createRequire(import.meta.url);
 export type PredictDevnetMarket = Readonly<{ address: string; authority: string; title: string; rules: string;
   closeAtMs: number; referenceEventId: string | null; referenceMarketId?: string | null }>;
 export type PredictDevnetAction = 'buyYes' | 'buyNo' | 'sellYes' | 'sellNo' | 'claim';
+export type PredictDevnetLiquidityAction = 'deposit' | 'withdraw' | 'claimResiduals' | 'redeemPair';
 
 const DIRECTIONS = { buyYes: 'usdcToYes', buyNo: 'usdcToNo', sellYes: 'yesToUsdc', sellNo: 'noToUsdc' } as const;
 
@@ -122,10 +124,12 @@ export function createPredictDevnetAdapter(options: {
   const outcome = (market: Awaited<ReturnType<typeof readMarket>>['market']) =>
     !market.resolved ? null : market.winningSide === 1 ? 'yes' : market.winningSide === 2 ? 'no' : 'unknown';
 
-  async function balances(addresses: PublicKey[]) {
-    if (addresses.length === 0) return [];
-    return (await connection.getMultipleAccountsInfo(addresses)).map((account, index) =>
-      account ? unpackAccount(addresses[index]!, account).amount : 0n);
+  function liquidityShares(account: AccountInfo<Buffer> | null, owner: PublicKey, market: PublicKey) {
+    if (!account || account.lamports === 0) return 0n;
+    if (!account.owner.equals(programId)) throw new Error('PREDICT liquidity account has the wrong program');
+    const row = predict.program.coder.accounts.decode<Predict.LpPositionAccount>('lpPosition', account.data);
+    if (!row.owner.equals(owner) || !row.market.equals(market)) throw new Error('PREDICT liquidity account has the wrong owner or market');
+    return BigInt(row.shares.toString());
   }
 
   return {
@@ -137,23 +141,91 @@ export function createPredictDevnetAdapter(options: {
     async position(address: string, ownerAddress: string) {
       await qualify();
       const owner = new PublicKey(ownerAddress);
-      const { market } = await readMarket(address);
+      const { market, marketKey } = await readMarket(address);
       const { addresses } = userAccounts(owner, market);
-      const [cash, yes, no] = await balances(addresses);
-      return { collateralMicros: cash!.toString(), yesMicros: yes!.toString(), noMicros: no!.toString(), outcome: outcome(market) };
+      const lpAddress = predict.lpPosition(marketKey, owner);
+      const [cash, yes, no, lp] = await connection.getMultipleAccountsInfo([...addresses, lpAddress]);
+      const tokens = [cash, yes, no].map((row, index) => row ? unpackAccount(addresses[index]!, row).amount.toString() : '0');
+      return { collateralMicros: tokens[0]!, yesMicros: tokens[1]!, noMicros: tokens[2]!, outcome: outcome(market),
+        liquidityShares: liquidityShares(lp ?? null, owner, marketKey).toString() };
     },
     async positions(ownerAddress: string) {
       await qualify();
       const owner = new PublicKey(ownerAddress);
       const results = await readMarkets();
       const found = results.flatMap((row) => row.status === 'fulfilled' ? [row.value] : []);
-      const amounts = await balances(found.flatMap(({ market }) => userAccounts(owner, market).addresses.slice(1)));
-      const positions = found.flatMap(({ approval, market }, index) => {
-        const yes = amounts[index * 2]!;
-        const no = amounts[index * 2 + 1]!;
-        return yes === 0n && no === 0n ? [] : [{ ...approval, yesMicros: yes.toString(), noMicros: no.toString(), outcome: outcome(market) }];
+      const accounts = found.flatMap(({ market, marketKey }) => [
+        ...userAccounts(owner, market).addresses.slice(1), predict.lpPosition(marketKey, owner),
+      ]);
+      const rows = accounts.length ? await connection.getMultipleAccountsInfo(accounts) : [];
+      const positions = found.flatMap(({ approval, market, marketKey }, index) => {
+        const offset = index * 3;
+        const yesRow = rows[offset];
+        const noRow = rows[offset + 1];
+        const yes = yesRow ? unpackAccount(accounts[offset]!, yesRow).amount : 0n;
+        const no = noRow ? unpackAccount(accounts[offset + 1]!, noRow).amount : 0n;
+        const shares = liquidityShares(rows[offset + 2] ?? null, owner, marketKey);
+        return yes === 0n && no === 0n && shares === 0n ? [] : [{ ...approval, yesMicros: yes.toString(), noMicros: no.toString(),
+          liquidityShares: shares.toString(), outcome: outcome(market) }];
       });
       return { positions, unavailableMarkets: results.length - found.length };
+    },
+    async prepareLiquidity(input: { market: string; owner: string; action: PredictDevnetLiquidityAction; amount: bigint }) {
+      await qualify(true);
+      const owner = new PublicKey(input.owner);
+      const { approval, marketKey, market } = await readMarket(input.market);
+      const amount = input.amount;
+      const action = input.action;
+      if (action === 'deposit' && (amount < MIN_SIZE || amount > BUY_LIMIT_MICROS || market.resolved || Date.now() >= approval.closeAtMs)) {
+        throw new Error('Choose an open market and a deposit within the permitted Devnet range');
+      }
+      if (action === 'withdraw' && (market.resolved || amount <= 0n || amount >= 1n << 128n)) throw new Error('LP withdrawal is unavailable');
+      if (action === 'redeemPair' && (amount <= 0n || amount >= 1n << 64n)) throw new Error('Invalid pair redemption amount');
+      if (action === 'claimResiduals' && amount !== 0n) throw new Error('Residual claims take no amount');
+
+      const { mints, addresses } = userAccounts(owner, market);
+      const lp = predict.lpPosition(marketKey, owner);
+      const watched = [...addresses, lp];
+      const before = await connection.getMultipleAccountsInfoAndContext(watched);
+      const metrics = (rows: readonly (AccountInfo<Buffer> | null)[]) => {
+        const [cash, yes, no] = addresses.map((address, index) => {
+          const row = rows[index];
+          return row ? unpackAccount(address, row).amount : 0n;
+        });
+        return { cash: cash!, yes: yes!, no: no!, shares: liquidityShares(rows[3] ?? null, owner, marketKey) };
+      };
+      const balance = metrics(before.value);
+      if ((action === 'withdraw' && amount > balance.shares) || (action === 'claimResiduals' && balance.shares === 0n)
+        || (action === 'redeemPair' && (amount > balance.yes || amount > balance.no))) throw new Error('The Devnet position does not cover this action');
+      const params = { signer: owner, market: marketKey, collateralMint: collateral };
+      const ix = await (action === 'deposit' ? predict.ix.depositLiquidity({ ...params, amount })
+        : action === 'withdraw' ? predict.ix.withdrawLiquidity({ ...params, sharesToBurn: amount })
+          : action === 'redeemPair' ? predict.ix.redeemPair({ ...params, amount }) : predict.ix.claimLpResiduals(params));
+      const block = await connection.getLatestBlockhash({ commitment: 'confirmed', minContextSlot: before.context.slot });
+      const instructions = [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }),
+        ...mints.map((mint, index) => createAssociatedTokenAccountIdempotentInstruction(owner, addresses[index]!, owner, mint)), ix];
+      const tx = new VersionedTransaction(new TransactionMessage({ payerKey: owner, recentBlockhash: block.blockhash, instructions }).compileToV0Message());
+      const simulation = await connection.simulateTransaction(tx, { sigVerify: false, commitment: 'confirmed', minContextSlot: before.context.slot,
+        accounts: { addresses: watched.map((address) => address.toBase58()), encoding: 'base64' } });
+      const simulated = simulation.value.accounts;
+      if (simulation.value.err || simulated?.length !== watched.length) throw new Error('PREDICT could not simulate this liquidity action');
+      const after = metrics(simulated.map((row) => {
+        if (!row) return null;
+        const encoded = row.data[0];
+        if (encoded === undefined || row.data[1] !== 'base64') throw new Error('Unexpected PREDICT simulation encoding');
+        return { ...row, owner: new PublicKey(row.owner), data: Buffer.from(encoded, 'base64') };
+      }));
+      const change = { cash: after.cash - balance.cash, yes: after.yes - balance.yes, no: after.no - balance.no, shares: after.shares - balance.shares };
+      const valid = action === 'deposit' ? change.cash === -amount && change.shares > 0n
+        : action === 'withdraw' ? change.shares === -amount && (change.yes > 0n || change.no > 0n)
+          : action === 'redeemPair' ? change.cash === amount && change.yes === -amount && change.no === -amount
+            : change.cash === 0n && change.shares === 0n && (change.yes > 0n || change.no > 0n);
+      if (!valid) throw new Error('The venue did not return the expected liquidity action');
+      return { programId: PROGRAM_ID, collateralMint: COLLATERAL_MINT, market: input.market, owner: input.owner, action,
+        yesMint: market.yesMint.toBase58(), noMint: market.noMint.toBase58(), amountAtoms: amount.toString(),
+        cashChange: change.cash.toString(), yesChange: change.yes.toString(), noChange: change.no.toString(), shareChange: change.shares.toString(),
+        expiresAtMs: Math.min(Date.now() + 25_000, action === 'deposit' ? approval.closeAtMs : Infinity), lastValidBlockHeight: block.lastValidBlockHeight,
+        transaction: Buffer.from(tx.serialize()).toString('base64') };
     },
     async prepare(input: { market: string; owner: string; action: PredictDevnetAction; amount: bigint; minOutput: bigint | null }) {
       await qualify(true);

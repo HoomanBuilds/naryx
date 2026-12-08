@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import bs58 from "bs58";
 import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
-import { loadPredictDevnetWorkspace, parsePredictOrder, parsePredictRead } from './predict-devnet-workspace.js';
+import { loadPredictDevnetWorkspace, parsePredictLiquidity, parsePredictOrder, parsePredictRead } from './predict-devnet-workspace.js';
 import {
   compareProtocolIds,
   admitPrivateRfqEnvelope,
@@ -1956,6 +1956,15 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       catch { throw new RequestError(400, 'INVALID_REQUEST', 'Choose a Devnet market, wallet, action and exact amount.'); }
       return predictRuntime().prepare(input).catch(() => {
         throw new RequestError(409, 'PREDICT_QUOTE_UNAVAILABLE', 'The venue could not prepare that trade. Check balances or request a fresh quote.');
+      });
+    }
+    if (path === '/v1/workspace/predict/prepare-liquidity') {
+      const body = await readProtocolBody(request);
+      let input: ReturnType<typeof parsePredictLiquidity>;
+      try { input = parsePredictLiquidity(body); }
+      catch { throw new RequestError(400, 'INVALID_REQUEST', 'Choose a Devnet market, wallet, liquidity action and exact amount.'); }
+      return predictRuntime().prepareLiquidity(input).catch(() => {
+        throw new RequestError(409, 'PREDICT_LIQUIDITY_UNAVAILABLE', 'Check the market status and your balance, then request a fresh preview.');
       });
     }
     const privateRfqAcceptanceMatch = /^\/v1\/rfqs\/private\/([0-9a-f]{64})\/accept$/.exec(path);

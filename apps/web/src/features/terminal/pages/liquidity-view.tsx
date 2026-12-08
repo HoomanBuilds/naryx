@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useTerminal } from "../shell/terminal-context";
 import {
@@ -70,9 +71,10 @@ export function LiquidityView() {
       <div className={styles.pageHead}>
         <div>
           <h1>Maker tools</h1>
-          <p>For liquidity providers running a Naryx solver: signed quote shards, firm inventory utilization, fills, and capacity evidence. Traders do not need this page.</p>
+          <p>Manage solver liquidity or supply liquidity to a prediction market on Solana Devnet.</p>
         </div>
         <div className={styles.headActions}>
+          <Link className={styles.ghost} href="/events?predictView=liquidity#predict-devnet">Prediction liquidity</Link>
           <button type="button" className={styles.ghost} onClick={refresh} disabled={loading || privateProvider === null}>
             {privateProvider === null ? "Unavailable" : loading ? "Refreshing" : "Refresh"}
           </button>
