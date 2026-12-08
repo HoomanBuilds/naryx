@@ -108,3 +108,19 @@ export interface WorkspaceEquityQuote {
   readonly router: string | null;
   readonly observedAtMs: number;
 }
+
+export interface WorkspaceFundingMarket {
+  readonly id: number;
+  readonly address: string;
+  readonly name: string;
+  readonly symbol: string;
+  readonly underlying: string | null;
+  readonly fundingSource: string | null;
+  readonly spread: boolean;
+  readonly maturityAtMs: number;
+  readonly settlementSeconds: number | null;
+  readonly nextSettlementAtMs: number | null;
+  readonly markApr: number | null;
+  readonly midApr: number | null;
+  readonly floatingApr: number | null;
+}

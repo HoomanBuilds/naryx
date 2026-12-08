@@ -5,6 +5,7 @@ import type {
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
+  WorkspaceFundingMarket,
   WorkspaceHeadline,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
@@ -28,6 +29,7 @@ const OFFICIAL_NEWS = [
 ];
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const PHOENIX = 'https://perp-api.phoenix.trade';
+const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const HOUR_MS = 3_600_000;
 const ET = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -197,6 +199,26 @@ function perp(value: unknown): WorkspacePerp | null {
     venueStatus: string(row.marketStatus) ?? 'unknown', assetClass: string(metadata.assetClass), earnings };
 }
 
+function fundingMarket(value: unknown, now: number): WorkspaceFundingMarket | null {
+  const row = record(value);
+  const immutable = record(row.imData);
+  const config = record(row.extConfig);
+  const metadata = record(row.metadata);
+  const data = record(row.data);
+  const id = row.marketId;
+  const address = string(row.address);
+  const name = string(immutable.name);
+  const symbol = string(immutable.symbol);
+  const maturityAtMs = time(immutable.maturity);
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || !address || !/^0x[a-fA-F0-9]{40}$/.test(address)
+    || !name || !symbol || maturityAtMs === null || maturityAtMs <= now) return null;
+  const decimal = (rate: unknown) => typeof rate === 'number' && Number.isFinite(rate) ? rate : null;
+  const seconds = config.paymentPeriod;
+  return { id, address, name, symbol, maturityAtMs, underlying: string(metadata.underlyingSymbol), fundingSource: string(metadata.fundingRateSymbol),
+    spread: metadata.isSpreadMarket === true, settlementSeconds: typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null,
+    nextSettlementAtMs: time(data.nextSettlementTime), markApr: decimal(data.markApr), midApr: decimal(data.midApr), floatingApr: decimal(data.floatingApr) };
+}
+
 function bookSide(value: unknown, descending: boolean): (readonly [number, number])[] {
   return array(value).flatMap((row) => {
     if (!Array.isArray(row)) return [];
@@ -276,6 +298,30 @@ export function createMarketWorkspace(clock: () => number) {
   return {
     perps,
     equities,
+    async fundingMarkets(): Promise<WorkspaceFeed<WorkspaceFundingMarket> & { complete: boolean }> {
+      const entries = new Map<number, WorkspaceFundingMarket>();
+      const seen = new Set<string>();
+      const current = clock();
+      let resumeToken: string | null = null;
+      let observedAtMs = current;
+      for (let page = 0; page < 4; page += 1) {
+        const query = new URLSearchParams({ isMatured: 'false', isUiWhitelisted: 'true', limit: '100' });
+        if (resumeToken) query.set('resumeToken', resumeToken);
+        const response = await fetchRead(`${BOROS}?${query}`, 30_000);
+        observedAtMs = page === 0 ? response.observedAtMs : Math.min(observedAtMs, response.observedAtMs);
+        const payload = record(JSON.parse(response.body));
+        if (!Array.isArray(payload.results)) throw new Error('Boros markets unavailable');
+        for (const item of payload.results) {
+          const market = fundingMarket(item, current);
+          if (market) entries.set(market.id, market);
+        }
+        resumeToken = string(payload.resumeToken);
+        if (!resumeToken || resumeToken.length > 512 || seen.has(resumeToken)) break;
+        seen.add(resumeToken);
+      }
+      return { entries: [...entries.values()].sort((a, b) => a.maturityAtMs - b.maturityAtMs || a.id - b.id),
+        complete: resumeToken === null, source: 'Pendle Boros', observedAtMs };
+    },
     async equityQuote(symbol: string, side: 'buy' | 'sell', size: string): Promise<WorkspaceEquityQuote> {
       const asset = (await equities()).entries.find((row) => row.symbol === symbol);
       const mint = asset?.deployments.find((row) => row.network.toLowerCase() === 'solana')?.address;

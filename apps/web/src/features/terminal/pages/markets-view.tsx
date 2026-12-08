@@ -19,6 +19,7 @@ import { NativeCashMarkets } from "./native-cash-markets";
 import { EquityCatalogue } from "./equity-catalogue";
 import { PerpExplorer } from "./perp-explorer";
 import { BaseSepoliaSpot } from "./base-sepolia-spot";
+import { FundingRateMarkets } from "./funding-rate-markets";
 import styles from "./pages.module.css";
 
 const WATCHLIST_KEY = "naryx.terminal.market-watchlist.v1";
@@ -166,6 +167,7 @@ export function MarketsView() {
       <EquityCatalogue baseUrl={publicApiBaseUrl} />
       <PerpExplorer baseUrl={publicApiBaseUrl} />
       <BaseSepoliaSpot />
+      <FundingRateMarkets baseUrl={publicApiBaseUrl} />
 
       <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 

@@ -1,6 +1,6 @@
 # Naryx web
 
-The Next.js application has a public website at `/` and a six-view trading terminal. It is the first-party client for the same package markets, quotes, lifecycle records, and receipts exposed by the Naryx services. It holds no solver key or service signing authority.
+The Next.js application has a public website at `/` and a trading terminal. It is the first-party client for the same package markets, quotes, lifecycle records, and receipts exposed by the Naryx services. It holds no solver key or service signing authority.
 
 ## Routes
 
@@ -8,8 +8,9 @@ The Next.js application has a public website at `/` and a six-view trading termi
 |---|---|
 | `/` | Understand the product and open the terminal. |
 | `/trade` | Select a domain and strategy market, inspect candles and package depth, prepare a bounded order, compare whole-package quotes, sign, and track entry or exit. |
-| `/markets` | Search canonical strategy markets, inspect quote conventions and executable depth, and compare opportunities. |
-| `/portfolio` | Inspect balances, positions, strategy accounts, risk domains, clearing, and scenario views. |
+| `/markets` | Search strategy markets, tokenized stocks and ETFs, Phoenix perps, and Boros funding rates. Quote and sign direct WETH spot swaps on Base Sepolia. |
+| `/events` | Browse releases, read prediction market rules and depth, replay available price and odds history, and trade on approved PREDICT Devnet markets. |
+| `/portfolio` | Inspect balances, strategy positions, event exposures and PREDICT positions. Manage Aave testnet collateral and variable USDC debt. |
 | `/activity` | Inspect submitted attempts, terminal outcomes, receipts, and evidence. |
 | `/liquidity` | Inspect maker quote shards, solver capacity, and liquidity quality. |
 | `/network` | Inspect domain readiness, settlement semantics, qualification, and recovery capacity. |
@@ -70,6 +71,8 @@ Copy [`.env.example`](.env.example) to a local ignored `.env.local` and fill onl
 | `NEXT_PUBLIC_SITE_URL` | Absolute URL for metadata, sitemap, and social previews. |
 
 `NEXT_PUBLIC_*` values are compiled into the client bundle. Rebuild after changing them. With no API origin, the terminal uses a clearly labeled local conformance fixture and cannot execute a testnet package. With a configured API, service health and domain readiness govern action availability. The [testnet go-live guide](../../deployments/GO-LIVE.md) describes the generated production environment and host configuration.
+
+The Events panel uses the public API's `/v1/workspace` routes. It reads company headlines from an optional licensed provider and official monetary policy and economic publications from public feeds. PREDICT execution requires the [reviewed Solana Devnet configuration](../../services/api/README.md#predict-devnet-outcome-trading). The direct spot ticket uses the [published Base Sepolia test pool](../../deployments/evm/base-sepolia/release.json) with its own Naryx test USDC. Aave lends its own Base Sepolia test-USDC asset. The combined repayment and collateral-release form requires `NEXT_PUBLIC_NARYX_AAVE_TRANSITION_ADDRESS` and `NEXT_PUBLIC_NARYX_AAVE_TRANSITION_CODE_HASH` from a reviewed release of `NaryxAaveBaseSepoliaTransition`.
 
 ## Local development
 

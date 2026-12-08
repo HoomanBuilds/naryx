@@ -1870,6 +1870,7 @@ export type {
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
+  WorkspaceFundingMarket,
   WorkspaceHeadline,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
