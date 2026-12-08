@@ -52,7 +52,7 @@ export function loadPredictDevnetWorkspace(environment: NodeJS.ProcessEnv) {
   });
   if (new Set(markets.map((market) => market.address)).size !== markets.length) throw new Error('Duplicate PREDICT market identity');
   return createPredictDevnetAdapter({ rpcUrl, markets, program: {
-    name: 'PREDICT Devnet', programId: publicKey(program.programId), programDataAddress: publicKey(program.programDataAddress),
+    name: 'predict_devnet', programId: publicKey(program.programId), programDataAddress: publicKey(program.programDataAddress),
     deploymentSlot: uint(program.deploymentSlot),
     upgradeAuthority: program.upgradeAuthority === null ? { kind: 'IMMUTABLE' } : { kind: 'EXACT', authority: publicKey(program.upgradeAuthority) },
     programDataHeaderIdentity: hash(program.programDataHeaderIdentity), programElfSha256: hash(program.programElfSha256),

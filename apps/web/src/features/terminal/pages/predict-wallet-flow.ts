@@ -73,7 +73,8 @@ export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
   });
 
   const accounts = action.accountIndices?.map(key);
-  const claim = quote.action === "claim";
+  const kind = quote.action;
+  const claim = kind === "claim";
   const data = action.data;
   if (!accounts || !data || accounts.length !== (claim ? 10 : 12) || accounts[0] !== quote.owner || accounts[1] !== quote.market
     || accounts[2] !== COLLATERAL || accounts[3] !== quote.yesMint || accounts[4] !== quote.noMint
@@ -82,7 +83,7 @@ export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
     || !(claim ? CLAIM : SWAP).every((byte, index) => data[index] === byte)) throw new Error("Prediction instruction does not match the review.");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   if (claim ? view.getBigUint64(8, true).toString() !== quote.minOutMicros
-    : data[8] !== DIRECTIONS[quote.action] || view.getBigUint64(9, true).toString() !== quote.inputMicros
+    : data[8] !== DIRECTIONS[kind] || view.getBigUint64(9, true).toString() !== quote.inputMicros
       || view.getBigUint64(17, true).toString() !== quote.minOutMicros) throw new Error("The prediction instruction changed the amounts you approved.");
   return bytes;
 }

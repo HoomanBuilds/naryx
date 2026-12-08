@@ -3,9 +3,10 @@
 import { AAVE_BASE_SEPOLIA, AAVE_TRANSITION_ABI, aaveTransitionTransaction, type AaveTransitionLimits } from "@naryx/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { decodeEventLog, encodeFunctionData, erc20Abi, formatUnits, isAddress, keccak256, parseUnits, type Address, type Hex, type PublicClient } from "viem";
+import { decodeEventLog, encodeFunctionData, erc20Abi, formatUnits, isAddress, keccak256, parseUnits, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getConnection } from "wagmi/actions";
+import type { BaseSepoliaReadClient } from "@/features/wallet/evm-config";
 import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import styles from "./market-workspace.module.css";
 
@@ -28,7 +29,7 @@ type Position = { usdcBalance: bigint; supply: bigint; debt: bigint };
 type Pending = { hash: Hex; purpose: "approval" | "settlement" };
 type Result = ReturnType<typeof resultOf>;
 
-function resultOf(receipt: Awaited<ReturnType<PublicClient["getTransactionReceipt"]>>, address: Address, owner: Address) {
+function resultOf(receipt: Awaited<ReturnType<BaseSepoliaReadClient["getTransactionReceipt"]>>, address: Address, owner: Address) {
   for (const log of receipt.logs) {
     if (log.address.toLowerCase() !== address.toLowerCase()) continue;
     try {
@@ -49,7 +50,7 @@ function readBounds(input: Record<string, string>): Bounds | null {
   return result.minimumHealth >= BigInt(10) ** BigInt(18) && result.repayAtoms > BigInt(0) ? result : null;
 }
 
-async function readRelease(client: PublicClient, address: Address, owner: Address) {
+async function readRelease(client: BaseSepoliaReadClient, address: Address, owner: Address) {
   if (await client.getChainId() !== MARKET.chainId) throw new Error("The transition requires Base Sepolia.");
   const bytecode = await client.getCode({ address });
   if (!bytecode || keccak256(bytecode) !== configuredHash) throw new Error("The reviewed transition code is unavailable.");
@@ -59,14 +60,14 @@ async function readRelease(client: PublicClient, address: Address, owner: Addres
 }
 
 export function AaveLoanTransition({ client, owner, position, refresh }: {
-  client: PublicClient | undefined; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
+  client: BaseSepoliaReadClient | undefined; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
 }) {
   if (!deployment || !client) return <p className={styles.caption}>Combined repayment and withdrawal requires a qualified Base Sepolia release.</p>;
   return <TransitionForm client={client} address={deployment} owner={owner} position={position} refresh={refresh} />;
 }
 
 function TransitionForm({ client, address, owner, position, refresh }: {
-  client: PublicClient; address: Address; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
+  client: BaseSepoliaReadClient; address: Address; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
 }) {
   const wallet = useEvmWallet();
   const config = useConfig();

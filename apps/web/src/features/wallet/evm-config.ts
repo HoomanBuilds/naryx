@@ -1,4 +1,5 @@
 import { createConfig, http, injected } from "wagmi";
+import { getPublicClient } from "wagmi/actions";
 import { arbitrumSepolia, baseSepolia } from "viem/chains";
 
 /**
@@ -26,6 +27,12 @@ export const EVM_CHAINS = {
 } as const;
 
 export type EvmDomain = keyof typeof EVM_CHAINS;
+
+export function baseSepoliaReadClient(config: typeof evmConfig) {
+  return getPublicClient(config, { chainId: baseSepolia.id });
+}
+
+export type BaseSepoliaReadClient = NonNullable<ReturnType<typeof baseSepoliaReadClient>>;
 
 declare module "wagmi" {
   interface Register {

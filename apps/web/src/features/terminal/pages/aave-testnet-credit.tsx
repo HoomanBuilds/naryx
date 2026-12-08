@@ -3,9 +3,10 @@
 import { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, aaveSepoliaLoanTransaction, type AaveSepoliaAction } from "@naryx/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { erc20Abi, formatUnits, parseUnits, type Address, type PublicClient } from "viem";
+import { erc20Abi, formatUnits, parseUnits, type Address } from "viem";
 import { useConfig } from "wagmi";
-import { getConnection, getPublicClient } from "wagmi/actions";
+import { getConnection } from "wagmi/actions";
+import { baseSepoliaReadClient, type BaseSepoliaReadClient } from "@/features/wallet/evm-config";
 import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
 import { AaveLoanTransition } from "./aave-loan-transition";
@@ -14,7 +15,7 @@ import styles from "./market-workspace.module.css";
 const MARKET = AAVE_BASE_SEPOLIA;
 const ACTIONS = { supply: "Supply WETH", borrow: "Borrow test USDC", repay: "Repay debt", withdraw: "Withdraw WETH" } as const;
 
-async function readLoan(client: PublicClient, owner: Address) {
+async function readLoan(client: BaseSepoliaReadClient, owner: Address) {
   const [chainId, pool, weth, usdc, code] = await Promise.all([
     client.getChainId(), client.readContract({ address: MARKET.provider, abi: AAVE_PROVIDER_ABI, functionName: "getPool" }),
     client.readContract({ address: MARKET.dataProvider, abi: AAVE_RESERVE_ABI, functionName: "getReserveTokensAddresses", args: [MARKET.weth] }),
@@ -53,12 +54,12 @@ export function AaveTestnetCredit() {
   const owner = wallet.account;
   return <section className={styles.panel} id="testnet-credit" aria-labelledby="credit-title">
     <div className={styles.panelHead}><h2 id="credit-title">Lending and debt repayment</h2><span>Aave V3 / Base Sepolia</span></div>
-    {owner ? <LoanControls key={owner} client={getPublicClient(config, { chainId: MARKET.chainId })} owner={owner} />
+    {owner ? <LoanControls key={owner} client={baseSepoliaReadClient(config)} owner={owner} />
       : <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("evm")}>Connect EVM wallet</button></div>}
   </section>;
 }
 
-function LoanControls({ client, owner }: { client: PublicClient | undefined; owner: Address }) {
+function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undefined; owner: Address }) {
   const wallet = useEvmWallet();
   const config = useConfig();
   const [choice, setChoice] = useState<AaveSepoliaAction>("repay");

@@ -5,9 +5,10 @@ import { BASE_SEPOLIA_SPOT_V1, BASE_SPOT_FACTORY_ABI, BASE_SPOT_QUOTER_ABI, BASE
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { decodeEventLog, encodeFunctionData, erc20Abi, formatUnits, keccak256, parseUnits, type Address, type Hex, type PublicClient } from "viem";
+import { decodeEventLog, encodeFunctionData, erc20Abi, formatUnits, keccak256, parseUnits, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
-import { getConnection, getPublicClient } from "wagmi/actions";
+import { getConnection } from "wagmi/actions";
+import { baseSepoliaReadClient, type BaseSepoliaReadClient } from "@/features/wallet/evm-config";
 import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
 import styles from "./market-workspace.module.css";
@@ -16,7 +17,7 @@ const MARKET = BASE_SEPOLIA_SPOT_V1;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const pairs = [MARKET.base, MARKET.quote, MARKET.factory, MARKET.pool, MARKET.quoter];
 
-async function verifyVenue(client: PublicClient) {
+async function verifyVenue(client: BaseSepoliaReadClient) {
   if (await client.getChainId() !== MARKET.chainId) throw new Error("Spot swaps require Base Sepolia.");
   const [code, routerFactory, routerWeth, pool] = await Promise.all([
     Promise.all(pairs.map((entry) => client.getCode({ address: entry.address }))),
@@ -30,7 +31,7 @@ async function verifyVenue(client: PublicClient) {
   }
 }
 
-function readAccount(client: PublicClient, owner: Address) {
+function readAccount(client: BaseSepoliaReadClient, owner: Address) {
   const balance = (token: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] });
   return Promise.all([balance(MARKET.base.address), balance(MARKET.quote.address)]);
 }
@@ -39,7 +40,7 @@ type Quote = { side: BaseSpotSide; amountIn: bigint; expectedOut: bigint; minOut
 type Submission = { hash: Hex; purpose: "approval" | "swap"; quote: Quote };
 type Fill = { spent: bigint; received: bigint; gas: bigint };
 
-function observedSwap(receipt: Awaited<ReturnType<PublicClient["getTransactionReceipt"]>>, owner: Address, quote: Quote): Fill | null {
+function observedSwap(receipt: Awaited<ReturnType<BaseSepoliaReadClient["getTransactionReceipt"]>>, owner: Address, quote: Quote): Fill | null {
   const { input, output } = baseSepoliaSpotAssets(quote.side);
   let spent = BigInt(0);
   let received = BigInt(0);
@@ -59,7 +60,7 @@ export function BaseSepoliaSpot() {
   const owner = useEvmWallet().account;
   const modal = useWalletModal();
   const config = useConfig();
-  const client = getPublicClient(config, { chainId: MARKET.chainId });
+  const client = baseSepoliaReadClient(config);
   return <section id="spot" className={styles.panel} aria-labelledby="spot-title">
     <div className={styles.panelHead}><h2 id="spot-title">Spot trading</h2><span>WETH / Naryx test USDC / Base Sepolia</span></div>
     {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("evm")}>Connect EVM wallet</button></div>
@@ -67,7 +68,7 @@ export function BaseSepoliaSpot() {
   </section>;
 }
 
-function SpotTicket({ client, owner }: { client: PublicClient; owner: Address }) {
+function SpotTicket({ client, owner }: { client: BaseSepoliaReadClient; owner: Address }) {
   const wallet = useEvmWallet();
   const config = useConfig();
   const [side, setSide] = useState<BaseSpotSide>("buy");
@@ -100,7 +101,10 @@ function SpotTicket({ client, owner }: { client: PublicClient; owner: Address })
       setStatus(fill ? fill.spent < submission.quote.amountIn ? "Spot trade confirmed with a partial input fill." : "Spot trade confirmed."
         : "Transaction confirmed. The expected token transfers could not be reconciled.");
       setQuote(null);
-    } else setStatus("Allowance confirmed. Review the quote before signing the trade.");
+    } else {
+      setQuote(null);
+      setStatus("Allowance confirmed. Preview a fresh quote before signing the trade.");
+    }
     setPending(null);
     await snapshot.refetch();
   }
