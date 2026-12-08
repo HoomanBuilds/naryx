@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, aaveSepoliaLoanTransaction, type AaveSepoliaAction } from "@naryx/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -195,6 +196,9 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
       <div><dt>Variable debt (test USDC)</dt><dd>{shown(data?.debt, 6)}</dd></div>
       <div><dt>Health factor</dt><dd>{data?.totalDebt === BigInt(0) ? "No debt" : shown(data?.health, 18)}</dd></div></dl>
     {loan.isError ? <p className={styles.notice}>Aave pool or reserve data couldn&apos;t be verified.</p> : null}
+    {data && data.debt > BigInt(0) ? <div className={`${styles.actionRow} ${styles.predictControls}`}>
+      <Link href="/events?category=economics">Macro events for variable-rate debt</Link>
+    </div> : null}
     <div className={styles.predictControls}>
       <label className={styles.field}>Action <select value={choice} disabled={busy || pending !== null} onChange={(e) => { setChoice(e.target.value as AaveSepoliaAction); setInput(""); }}>
         {Object.entries(ACTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}

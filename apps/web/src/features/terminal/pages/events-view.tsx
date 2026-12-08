@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
 import { EventOddsChart } from "./event-odds-chart";
+import { MAX_WATCHED_EVENTS, updateEventWatchlist, useEventWatchlist } from "./event-watchlist";
 import { PredictDevnetTrading, PredictEventProtection } from "./predict-devnet-trading";
 import { EventAlertControls } from "./prediction-alerts";
 import { PortfolioProtectionScenario } from "./portfolio-event-context";
@@ -29,13 +30,12 @@ const date = (value: number | null) => value === null ? "Unpublished" : new Date
 const price = (value: number | null) => value === null ? "Unavailable" : `${(value / 10_000).toLocaleString(undefined, { maximumFractionDigits: 4 })} cents`;
 
 function WatchToggle({ event }: { event: WorkspaceEvent }) {
-  const [saved, setSaved] = usePersistedFlag(`event.watch.${event.id}`, false);
-  return <button type="button" aria-pressed={saved} onClick={() => setSaved(!saved)}>{saved ? "Watching" : "Watch event"}</button>;
+  const watchlist = useEventWatchlist();
+  const saved = watchlist.some((row) => row.id === event.id);
+  return <button type="button" aria-pressed={saved} disabled={!saved && watchlist.length >= MAX_WATCHED_EVENTS} onClick={() => updateEventWatchlist(event)}>{saved ? "Watching" : "Watch event"}</button>;
 }
 
-function EventRow({ item, active, watchedOnly, select }: { item: WorkspaceEvent; active: boolean; watchedOnly: boolean; select: () => void }) {
-  const [watched] = usePersistedFlag(`event.watch.${item.id}`, false);
-  if (watchedOnly && !watched) return null;
+function EventRow({ item, active, watched, select }: { item: WorkspaceEvent; active: boolean; watched: boolean; select: () => void }) {
   return (
     <button type="button" className={styles.eventRow} aria-pressed={active} onClick={select}>
       <span><strong>{item.title}</strong><small>{item.source} {watched ? " / Watching" : ""}</small></span>
@@ -227,27 +227,32 @@ export function EventsView() {
   const rawPredict = params.get("predict") ?? "";
   const initialMarket = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(rawPredict) ? rawPredict : null;
   const initialLiquidity = params.get("predictView") === "liquidity";
-  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${initialOutcome ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}:${initialLiquidity}`}
+  const initialCategory = CATEGORIES.find((entry) => entry === params.get("category")) ?? "all";
+  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${initialOutcome ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}:${initialLiquidity}:${initialCategory}`}
     baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} initialOutcome={initialOutcome}
-    perpSymbol={perpSymbol} initialMarket={initialMarket} initialLiquidity={initialLiquidity} />;
+    perpSymbol={perpSymbol} initialMarket={initialMarket} initialLiquidity={initialLiquidity} initialCategory={initialCategory} />;
 }
 
-function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome, perpSymbol, initialMarket, initialLiquidity }: { baseUrl: string | null;
-  initialSymbol: string | null; initialEvent: string | null; initialOutcome: string | null; perpSymbol: string | null; initialMarket: string | null; initialLiquidity: boolean }) {
-  const [category, setCategory] = useState<Category>("all");
+function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome, perpSymbol, initialMarket, initialLiquidity, initialCategory }: { baseUrl: string | null;
+  initialSymbol: string | null; initialEvent: string | null; initialOutcome: string | null; perpSymbol: string | null; initialMarket: string | null;
+  initialLiquidity: boolean; initialCategory: Category }) {
+  const [category, setCategory] = useState<Category>(initialCategory);
   const [input, setInput] = useState(initialSymbol ?? "");
   const [query, setQuery] = useState(initialSymbol ?? "");
   const [selected, select] = useState<string | null>(initialEvent);
   const [watchedOnly, setWatchedOnly] = usePersistedFlag("events.watchedOnly", false);
+  const watchlist = useEventWatchlist();
+  const watchedIds = new Set(watchlist.map((row) => row.id));
   const request = new URLSearchParams({ category, query });
   const { data, loading, error } = useMarketWorkspace<WorkspaceEventList>(baseUrl, `/v1/workspace/events?${request}`, 30_000);
   const predictions = data?.predictions?.entries ?? [];
   const calendar = category === "all" || category === "economics" ? (data?.calendar?.entries ?? []).filter((entry) => (
     query === "" || entry.title.toLowerCase().includes(query.toLowerCase())
   )) : [];
-  const listed = [...predictions, ...calendar].find((entry) => entry.id === selected);
-  const lookup = useMarketWorkspace<{ event: WorkspaceEvent | null }>(baseUrl, selected !== null && !listed ? `/v1/workspace/events/${encodeURIComponent(selected)}` : null, 45_000);
-  const item = selected === null ? predictions[0] ?? calendar[0] : listed ?? lookup.data?.event ?? undefined;
+  const selectedId = selected ?? (watchedOnly ? watchlist[0]?.id : undefined);
+  const listed = [...predictions, ...calendar].find((entry) => entry.id === selectedId);
+  const lookup = useMarketWorkspace<{ event: WorkspaceEvent | null }>(baseUrl, selectedId !== undefined && !listed ? `/v1/workspace/events/${encodeURIComponent(selectedId)}` : null, 45_000);
+  const item = selectedId === undefined ? watchedOnly ? undefined : predictions[0] ?? calendar[0] : listed ?? lookup.data?.event ?? undefined;
   const [newsSymbol, setNewsSymbol] = useState(initialSymbol ?? "");
   const symbol = /^[A-Z0-9.-]{1,16}$/.test(newsSymbol) ? newsSymbol : null;
 
@@ -257,28 +262,39 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
       <div className={styles.workspace}>
         <nav className={styles.panel} aria-label="Event calendar">
           <form className={styles.filters} onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); select(null); }}>
-            <label className={styles.field}>Search events <input value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Earnings, CPI, Solana" /></label>
-            <button type="submit">Search</button>
-            <label className={styles.field}>Category <select value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
+            <label className={styles.field}>Search events <input disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Earnings, CPI, Solana" /></label>
+            <button type="submit" disabled={watchedOnly}>Search</button>
+            <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
               {CATEGORIES.map((value) => <option key={value} value={value}>{LABELS[value]}</option>)}
             </select></label>
-            <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => setWatchedOnly(e.target.checked)} /> Watching only</label>
+            <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => { setWatchedOnly(e.target.checked); select(null); }} /> Watching only</label>
           </form>
+          {watchedOnly ? <>
+            {!watchlist.length ? <p className={styles.notice}>No watched events. Open an event to save it.</p> : null}
+            {watchlist.map((row) => <div className={styles.watchItem} key={row.id}>
+              <button type="button" className={styles.eventRow} aria-pressed={selectedId === row.id} onClick={() => select(row.id)}>
+                <span><strong>{row.title ?? [...predictions, ...calendar].find((entry) => entry.id === row.id)?.title ?? "Saved event"}</strong>
+                  {row.dateMs === null ? null : <small>{date(row.dateMs)}</small>}</span>
+              </button>
+              <button type="button" onClick={() => { updateEventWatchlist(row.id); if (selectedId === row.id) select(null); }}
+                aria-label={`Remove ${row.title ?? "saved event"} from watchlist`}>Remove</button>
+            </div>)}
+          </> : <>
           {error ? <p className={styles.notice} role="status">{error}</p> : null}
           {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
           {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
           {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
           {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
-          {watchedOnly ? <p className={styles.caption}>Watch an event to find it here while it is listed.</p> : null}
           {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
-          {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watchedOnly={watchedOnly} select={() => select(entry.id)} />)}
+          {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
           {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
-          {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watchedOnly={watchedOnly} select={() => select(entry.id)} />)}
+          {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
+          </>}
         </nav>
         <div className={styles.detailMain}>
           <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
           {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} initialOutcome={item.id === initialEvent ? initialOutcome : null} />
-            : <p className={styles.notice}>{selected === null ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
+            : <p className={styles.notice}>{selectedId === undefined ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
           {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
           <PredictDevnetTrading key={initialMarket ?? item?.id ?? "all"} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null}
             initialMarket={initialMarket} initialLiquidity={initialLiquidity} />

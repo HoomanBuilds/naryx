@@ -31,6 +31,8 @@
 .marketTabs a:hover, .marketTabs a[aria-current="page"] { color: var(--text-primary); }
 .marketTabs a[aria-current="page"] { border-bottom-color: var(--yellow); }
 .packageStatus { display: flex; justify-content: flex-end; }
+.watchItem { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.watchItem > button:last-child { padding: 0 10px; font-size: 11px; color: var(--text-dim); }
 
 .panelHead, .eventHeader, .actionRow, .segments, .replay, .marketSelect {
   display: flex;
