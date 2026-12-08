@@ -28,6 +28,8 @@ export function canonicalEvmSignature(signature: string): string {
   return `0x${r}${s.toString(16).padStart(64, "0")}${v.toString(16)}`.toLowerCase();
 }
 
+type EvmWalletTransaction = Readonly<{ to: string; data: string; value: string; gas?: bigint }>;
+
 export type EvmWalletSession = {
   /** Installed EVM wallets, one entry per wallet. */
   connectors: readonly Connector[];
@@ -51,7 +53,7 @@ export type EvmWalletSession = {
    */
   signChainlessTypedData(typedData: unknown): Promise<string>;
   /** `value` is decimal wei; only a reviewed call (such as a venue execution fee) carries a nonzero value. */
-  sendTransaction(domain: EvmDomain, transaction: Readonly<{ to: string; data: string; value: string }>): Promise<string>;
+  sendTransaction(domain: EvmDomain, transaction: EvmWalletTransaction): Promise<string>;
   /** Waits for the transaction's receipt on the domain's testnet; true when it succeeded. */
   waitForReceipt(domain: EvmDomain, hash: string): Promise<boolean>;
   waitForReceiptIdentity(domain: EvmDomain, hash: string): Promise<{ success: boolean; transactionHash: string }>;
@@ -183,10 +185,11 @@ export function useEvmWallet(): EvmWalletSession {
     return signWith(typedData);
   }, [account, signWith]);
 
-  const sendTransaction = useCallback(async (domain: EvmDomain, transaction: Readonly<{ to: string; data: string; value: string }>) => {
+  const sendTransaction = useCallback(async (domain: EvmDomain, transaction: EvmWalletTransaction) => {
     requireReady(domain);
     if (!/^0x[0-9a-f]{40}$/i.test(transaction.to) || !/^0x(?:[0-9a-f]{2})+$/i.test(transaction.data) ||
-        !/^(0|[1-9][0-9]{0,30})$/.test(transaction.value) || BigInt(transaction.value) > MAX_TRANSACTION_VALUE_WEI) {
+        !/^(0|[1-9][0-9]{0,30})$/.test(transaction.value) || BigInt(transaction.value) > MAX_TRANSACTION_VALUE_WEI
+        || (transaction.gas !== undefined && transaction.gas <= BigInt(0))) {
       throw new Error("Prepared transaction is invalid.");
     }
     try {
@@ -195,6 +198,7 @@ export function useEvmWallet(): EvmWalletSession {
         to: transaction.to as `0x${string}`,
         data: transaction.data as `0x${string}`,
         value: BigInt(transaction.value),
+        ...(transaction.gas === undefined ? {} : { gas: transaction.gas }),
       });
       return hash.toLowerCase();
     } catch (cause) {

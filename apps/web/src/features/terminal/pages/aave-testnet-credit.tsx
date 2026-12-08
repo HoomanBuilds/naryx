@@ -166,12 +166,15 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
       const preview = await client.call({ account: owner, to: tx.to, data: tx.data });
       if (!approval && choice === "repaySupplied" && (!preview.data || decodeFunctionResult({ abi: AAVE_POOL_ABI,
         functionName: "repayWithATokens", data: preview.data }) !== atoms)) throw new Error("Aave cannot repay the full reviewed amount. Refresh and choose a smaller amount.");
+      const estimate = approval ? undefined : await client.estimateGas({ account: owner, to: tx.to, data: tx.data });
+      // Aave can accrue interest between the estimate and the next block.
+      const gas = estimate === undefined ? undefined : (estimate * BigInt(125) + BigInt(99)) / BigInt(100);
       if (!active.current) return;
       const liveWallet = getConnection(config);
       if (liveWallet.address?.toLowerCase() !== owner.toLowerCase() || liveWallet.chainId !== MARKET.chainId) {
         throw new Error("The wallet or network changed. Review the selected account.");
       }
-      const hash = await wallet.sendTransaction("base", tx) as Hex;
+      const hash = await wallet.sendTransaction("base", gas === undefined ? tx : { ...tx, gas }) as Hex;
       const submitted = { hash, action: choice, approved: approval, amount: atoms };
       setPending(submitted);
       await finish(submitted);
