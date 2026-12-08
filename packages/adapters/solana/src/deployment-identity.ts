@@ -273,11 +273,10 @@ function normalizedExpectations(
   });
 }
 
-export async function verifySolanaDevnetDeploymentIdentity(
-  expectations: readonly SolanaDevnetProgramExpectation[],
+async function observeSolanaDevnetDeploymentIdentity(
+  programs: readonly { name: string; programId: PublicKey; programDataAddress: PublicKey }[],
   rpc: SolanaDeploymentIdentityReadPort,
 ): Promise<VerifiedSolanaDevnetDeploymentIdentity> {
-  const programs = normalizedExpectations(expectations);
   const genesisHash = await rpc.getGenesisHash();
   if (genesisHash === SOLANA_MAINNET_BETA_GENESIS_HASH) {
     throw new Error('Solana mainnet-beta genesis is prohibited');
@@ -315,6 +314,41 @@ export async function verifySolanaDevnetDeploymentIdentity(
       `${program.name} ProgramData linkage mismatch`,
     );
     const decoded = decodeProgramData(programDataAccount.data, program.name);
+    return Object.freeze({
+      ...program,
+      deploymentSlot: decoded.deploymentSlot,
+      upgradeAuthority: decoded.upgradeAuthority,
+      programDataLength: programDataAccount.data.length,
+      programDataHeaderIdentity: solanaProgramDataHeaderIdentity(programDataAccount.data),
+      programElfSha256: solanaProgramElfSha256(decoded.deployedCode),
+    });
+  });
+  return Object.freeze({
+    genesisHash: SOLANA_DEVNET_GENESIS_HASH,
+    contextSlot: observedContextSlot,
+    programs: Object.freeze(verified),
+  });
+}
+
+export async function captureSolanaDevnetProgramIdentity(
+  name: string,
+  programId: PublicKey,
+  rpc: SolanaDeploymentIdentityReadPort,
+): Promise<VerifiedSolanaDevnetProgramIdentity> {
+  const programDataAddress = PublicKey.findProgramAddressSync([programId.toBuffer()], SOLANA_UPGRADEABLE_LOADER_ID)[0];
+  return (await observeSolanaDevnetDeploymentIdentity([{ name, programId, programDataAddress }], rpc)).programs[0]!;
+}
+
+export async function verifySolanaDevnetDeploymentIdentity(
+  expectations: readonly SolanaDevnetProgramExpectation[],
+  rpc: SolanaDeploymentIdentityReadPort,
+): Promise<VerifiedSolanaDevnetDeploymentIdentity> {
+  const programs = normalizedExpectations(expectations);
+  const snapshot = await observeSolanaDevnetDeploymentIdentity(programs.map(({ name, programId, programDataAddress }) => (
+    { name, programId, programDataAddress }
+  )), rpc);
+  for (const [index, program] of programs.entries()) {
+    const decoded = snapshot.programs[index]!;
     requireCondition(
       decoded.deploymentSlot === program.deploymentSlot,
       `${program.name} deployment slot mismatch`,
@@ -329,30 +363,14 @@ export async function verifySolanaDevnetDeploymentIdentity(
           && decoded.upgradeAuthority.equals(expectedAuthority)),
       `${program.name} upgrade authority policy mismatch`,
     );
-    const programDataHeaderIdentity = solanaProgramDataHeaderIdentity(programDataAccount.data);
-    const programElfSha256 = solanaProgramElfSha256(decoded.deployedCode);
     requireCondition(
-      equalBytes(programDataHeaderIdentity, program.programDataHeaderIdentity),
+      equalBytes(decoded.programDataHeaderIdentity, program.programDataHeaderIdentity),
       `${program.name} ProgramData header identity mismatch`,
     );
     requireCondition(
-      equalBytes(programElfSha256, program.programElfSha256),
+      equalBytes(decoded.programElfSha256, program.programElfSha256),
       `${program.name} program ELF SHA-256 mismatch`,
     );
-    return Object.freeze({
-      name: program.name,
-      programId: program.programId,
-      programDataAddress: program.programDataAddress,
-      deploymentSlot: decoded.deploymentSlot,
-      upgradeAuthority: decoded.upgradeAuthority,
-      programDataLength: programDataAccount.data.length,
-      programDataHeaderIdentity,
-      programElfSha256,
-    });
-  });
-  return Object.freeze({
-    genesisHash: SOLANA_DEVNET_GENESIS_HASH,
-    contextSlot: observedContextSlot,
-    programs: Object.freeze(verified),
-  });
+  }
+  return snapshot;
 }

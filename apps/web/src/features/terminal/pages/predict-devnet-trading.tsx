@@ -8,7 +8,9 @@ import { getOutcomeQuote, reviewOutcomeTransaction, type OutcomeAction, type Out
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
-type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null; referenceEventId: string | null };
+type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null;
+  referenceEventId: string | null; referenceMarketId?: string | null };
+type Protection = { side: "yes" | "no"; loss: string };
 type Position = { collateralMicros: string; yesMicros: string; noMicros: string; outcome: string | null };
 type Submission = { signature: string; lastValidBlockHeight: number };
 type Confirmation = { state: "pending" | "expired" | "failed" | "confirmed"; feeLamports: number | null;
@@ -58,7 +60,17 @@ function amount(value: string | undefined) {
   return `${BigInt(digits.slice(0, -6)).toLocaleString()}${decimals ? `.${decimals}` : ""}`;
 }
 
-function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; market: Market; owner: string }) {
+function formattedLoss(atoms: bigint) {
+  return atoms < BigInt(0) ? `-${amount((-atoms).toString())}` : amount(atoms.toString());
+}
+
+function scenarioLossMicros(input: string) {
+  if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(input)) return null;
+  const [whole, fraction = ""] = input.split(".");
+  return BigInt(whole!) * BigInt(1_000_000) + BigInt(fraction.padEnd(6, "0"));
+}
+
+function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: string; market: Market; owner: string; protection?: Protection }) {
   const wallet = useSolanaWallet();
   const key = `naryx.predict.devnet.${market.address}.${owner}`;
   const read = useCallback(() => readJournal(key), [key]);
@@ -82,10 +94,12 @@ function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; mark
   const open = outcome === null && Date.now() < market.closeAtMs;
   const winning = outcome === "yes" ? position.data?.yesMicros : outcome === "no" ? position.data?.noMicros : null;
   const claimable = !!winning && /^[1-9]\d*$/.test(winning);
-  const actions: OutcomeAction[] = open ? ["buyYes", "buyNo", "sellYes", "sellNo"] : claimable ? ["claim"] : [];
+  const actions: OutcomeAction[] = protection ? open ? [protection.side === "yes" ? "buyYes" : "buyNo"] : []
+    : open ? ["buyYes", "buyNo", "sellYes", "sellNo"] : claimable ? ["claim"] : [];
   const selectedAction = actions.includes(action) ? action : actions[0];
   const selectedAtoms = selectedAction === "claim" ? "0" : atoms;
   const usable = !pending && !busy && wallet.canSignAndSendV0 && selectedAction !== undefined && selectedAtoms !== null;
+  const modeledLoss = protection ? scenarioLossMicros(protection.loss) : null;
 
   async function preview() {
     if (!usable || lock.current || selectedAction === undefined || selectedAtoms === null) return;
@@ -121,20 +135,28 @@ function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; mark
       <div><dt>Market</dt><dd>{open ? "Open" : outcome ? `Resolved ${outcome.toUpperCase()}` : "Awaiting venue resolution"}</dd></div></dl>
     {position.error ? <p className={styles.notice} role="status">Position data is unavailable. Check again before signing.</p> : null}
     {actions.length ? <div className={styles.predictControls}>
-      <label className={styles.field}>Action <select value={selectedAction} disabled={busy || pending} onChange={(e) => { setAction(e.target.value as OutcomeAction); setQuote(null); }}>
+      {!protection ? <label className={styles.field}>Action <select value={selectedAction} disabled={busy || pending} onChange={(e) => { setAction(e.target.value as OutcomeAction); setQuote(null); }}>
         {actions.map((choice) => <option value={choice} key={choice}>{ACTION_TEXT[choice]}</option>)}
-      </select></label>
-      {selectedAction !== "claim" ? <label className={styles.field}>{selectedAction?.startsWith("sell") ? "Contracts to sell" : "Mock USDC to spend"}
+      </select></label> : null}
+      {selectedAction !== "claim" ? <label className={styles.field}>{protection ? "Premium (mock USDC)" : selectedAction?.startsWith("sell") ? "Contracts to sell" : "Mock USDC to spend"}
         <input value={size} inputMode="decimal" maxLength={10} disabled={busy || pending} onChange={(e) => { setSize(e.target.value); setQuote(null); }} />
       </label> : null}
-      <button type="button" disabled={!usable || !!position.error} onClick={() => void preview()}>{busy ? "Working" : "Preview Devnet trade"}</button>
+      <button type="button" disabled={!usable || !position.data || !!position.error} onClick={() => void preview()}>{busy ? "Working" : protection ? "Get protection quote" : "Preview Devnet trade"}</button>
     </div> : null}
     {!wallet.canSignAndSendV0 ? <p className={styles.notice}>Select a wallet that can sign Solana Devnet v0 transactions.</p> : null}
     {quote ? <div className={styles.predictReview}>
       <strong>{ACTION_TEXT[quote.action]}</strong>
       <p>Expected output {amount(quote.expectedOutMicros)}. {quote.action === "claim" ? "Claim amount" : "Minimum output"} {amount(quote.minOutMicros)}.</p>
       <p>{quote.action === "claim" || quote.action.startsWith("sell") ? "Output in mock USDC." : "Output in outcome contracts."} Wallet approval includes Devnet transaction fees and any token-account rent.</p>
-      <div className={styles.actionRow}><button type="button" disabled={busy || pending || !!position.error} onClick={() => void approve()}>Sign on Devnet</button>
+      {protection ? <>
+        <p>Spend {amount(quote.inputMicros)} mock USDC. If {protection.side.toUpperCase()} wins, each held contract pays 1 mock USDC. If it loses, payout is zero.</p>
+        {modeledLoss !== null ? <dl className={styles.metrics}>
+          <div><dt>Modeled loss at minimum fill if the hedge pays</dt><dd>{formattedLoss(modeledLoss + BigInt(quote.inputMicros) - BigInt(quote.minOutMicros))}</dd></div>
+          <div><dt>Modeled loss if the hedge misses</dt><dd>{formattedLoss(modeledLoss + BigInt(quote.inputMicros))}</dd></div>
+        </dl> : null}
+        <p className={styles.caption}>Scenario values use mock dollars at parity and exclude network fees. This trade does not change your underlying position.</p>
+      </> : null}
+      <div className={styles.actionRow}><button type="button" disabled={!usable || !position.data || !!position.error} onClick={() => void approve()}>Sign on Devnet</button>
         <button type="button" disabled={busy} onClick={() => setQuote(null)}>Cancel</button></div>
     </div> : null}
     {journal ? <p className={styles.notice} role="status">{confirmation.data?.state === "confirmed" ? "Confirmed on Devnet"
@@ -147,8 +169,35 @@ function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; mark
         <div key={label}><dt>{label}</dt><dd>{delta == null ? "Unavailable" : delta.startsWith("-") ? `-${amount(delta.slice(1))}` : amount(delta)}</dd></div>
       ))}
     </dl> : null}
+    {protection && confirmation.data?.state === "confirmed" ? <Link href="/portfolio#prediction-holdings">Manage contracts in Portfolio</Link> : null}
     {error ? <p className={styles.notice} role="alert">{error}</p> : null}
   </div>;
+}
+
+export function PredictEventProtection({ baseUrl, eventId, marketId, side, loss }: { baseUrl: string | null; eventId: string; marketId: string } & Protection) {
+  const markets = useMarketWorkspace<{ markets: Market[] }>(baseUrl, "/v1/workspace/predict/markets", 45_000);
+  const owner = useSolanaWallet().selectedAccount?.address;
+  const modal = useWalletModal();
+  const [selected, select] = useState<string | null>(null);
+  const linked = (markets.data?.markets ?? []).filter((market) => market.referenceEventId === eventId && market.referenceMarketId === marketId
+    && market.outcome === null && Date.now() < market.closeAtMs);
+  const market = selected === null ? linked[0] : linked.find((entry) => entry.address === selected);
+  if (!baseUrl || markets.error) return <p className={styles.notice}>Devnet protection quotes are unavailable.</p>;
+  if (markets.loading) return <p className={styles.caption}>Looking for an approved Devnet hedge.</p>;
+  if (!linked.length) return <p className={styles.notice}>No open PREDICT Devnet market is linked to this exact outcome.</p>;
+  return <section className={styles.scenario} aria-label="Devnet protection trade">
+    <h3>Buy {side.toUpperCase()} protection on Devnet</h3>
+    {linked.length > 1 || !market ? <label className={styles.field}>Payout market <select value={market?.address ?? ""} onChange={(event) => select(event.target.value)}>
+      {!market ? <option value="">Choose an open market</option> : null}
+      {linked.map((entry) => <option key={entry.address} value={entry.address}>{entry.title}</option>)}
+    </select></label> : null}
+    {market ? <>
+      <details className={styles.rules} open><summary>{market.title}</summary><p>{market.rules}</p>
+        <p>Trading closes {new Date(market.closeAtMs).toLocaleString()}. Resolver {market.authority}.</p></details>
+      {owner ? <PredictMarketTicket key={`${market.address}:${owner}:${side}`} baseUrl={baseUrl} market={market} owner={owner} protection={{ side, loss }} />
+        : <button type="button" onClick={() => modal.open("solana")}>Connect Solana wallet</button>}
+    </> : null}
+  </section>;
 }
 
 export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket }: { baseUrl: string | null; referenceEventId: string | null; initialMarket: string | null }) {
@@ -201,7 +250,8 @@ export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
     {owner ? data?.positions.map((row) => {
       const claimable = row.outcome === "yes" ? /^[1-9]\d*$/.test(row.yesMicros) : row.outcome === "no" && /^[1-9]\d*$/.test(row.noMicros);
       const open = row.outcome === null && Date.now() < row.closeAtMs;
-      const link = new URLSearchParams({ predict: row.address, ...(row.referenceEventId ? { event: row.referenceEventId } : {}) });
+      const link = new URLSearchParams({ predict: row.address, ...(row.referenceEventId ? { event: row.referenceEventId } : {}),
+        ...(row.referenceMarketId ? { outcome: row.referenceMarketId } : {}) });
       return <div key={row.address} className={styles.exposureRow}>
         <strong>{row.title}</strong><span>YES {amount(row.yesMicros)} / NO {amount(row.noMicros)}</span>
         <span>{row.outcome ? `Resolved ${row.outcome.toUpperCase()}` : open ? "Trading open" : "Awaiting resolution"}</span>

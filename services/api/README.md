@@ -218,13 +218,24 @@ Set `NARYX_PREDICT_DEVNET_MANIFEST` to an absolute path outside the repository a
       "title": "Reviewed question",
       "rules": "Exact resolution terms and source",
       "closeAtMs": 0,
-      "referenceEventId": null
+      "referenceEventId": null,
+      "referenceMarketId": null
     }
   ]
 }
 ```
 
-Fill all placeholders with reviewed Devnet values. Use JSON `null` for an immutable program. Use `referenceEventId` only for a reviewed relationship to a terminal event. The venue's own market rules always govern payout. The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
+Use `referenceEventId` only for a reviewed link to a terminal event. For the Protection ticket, also supply the exact `referenceMarketId` after comparing both YES and NO payout conditions, resolution source, cutoff and cancellation terms. PREDICT's own rules and resolver govern payouts.
+
+To capture a candidate after building the adapter and API, put one to twelve markets in a JSON array outside the repository. Each item needs `address`, `title` and `rules`. The reference IDs are optional. With `NARYX_SOLANA_DEVNET_RPC_URL` in the environment, run this from the repository root.
+
+```sh
+node services/api/dist/capture-predict-devnet.js /path/to/selected-markets.json > /path/to/predict-candidate.json
+```
+
+The command reads finalized Devnet program identity and existing market accounts. It requires no wallet and neither funds nor activates a market. Review the resulting code identity, rules, authority and available trading liquidity before configuring the manifest. An immutable program is represented by `null` in `upgradeAuthority`.
+
+The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
 
 ## Cross-domain wallet approval proxy
 

@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
 import { EventOddsChart } from "./event-odds-chart";
-import { PredictDevnetTrading } from "./predict-devnet-trading";
+import { PredictDevnetTrading, PredictEventProtection } from "./predict-devnet-trading";
 import { EventAlertControls } from "./prediction-alerts";
 import { PortfolioProtectionScenario } from "./portfolio-event-context";
 import { useMarketWorkspace } from "./use-market-workspace";
@@ -76,7 +76,7 @@ function OfficialPublications({ baseUrl, asOf = null }: { baseUrl: string | null
   </section>;
 }
 
-function Ticket({ baseUrl, market, depth }: { baseUrl: string | null; market: WorkspaceOutcomeMarket; depth: WorkspaceOutcomeDepth | null }) {
+function Ticket({ baseUrl, market, eventId, depth }: { baseUrl: string | null; market: WorkspaceOutcomeMarket; eventId: string; depth: WorkspaceOutcomeDepth | null }) {
   const [side, setSide] = useState<"yes" | "no">("yes");
   const [scenario, setScenario] = usePersistedSetting("events.ticket", "outcome", ["outcome", "protection"] as const);
   const [contracts, setContracts] = useState("100");
@@ -110,7 +110,8 @@ function Ticket({ baseUrl, market, depth }: { baseUrl: string | null; market: Wo
           <div><dt>Estimated loss if the hedge misses</dt><dd>{usd(modeledLoss + indicativeCost)}</dd></div>
         </> : null}
       </dl>
-      <p className={styles.caption}>Estimates use the displayed price before fees and market impact. {depth ? "Read observed bid sizes below." : "Order-book depth is unavailable."} Execution is awaiting a qualified test venue.</p>
+      <p className={styles.caption}>Estimates use the reference price before fees and market impact. {depth ? "See observed bid sizes in the order book." : "Order-book depth is unavailable."}</p>
+      {scenario === "protection" ? <PredictEventProtection baseUrl={baseUrl} eventId={eventId} marketId={market.id} side={side} loss={loss} /> : null}
     </aside>
   );
 }
@@ -164,7 +165,7 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
         <HeadlinePanel baseUrl={baseUrl} symbol={newsSymbol} asOf={replayAt} />
         {macro ? <OfficialPublications baseUrl={baseUrl} asOf={replayAt} /> : null}
       </div>
-      <Ticket baseUrl={baseUrl} market={market} depth={depth} />
+      <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
     </div>
   );
 }

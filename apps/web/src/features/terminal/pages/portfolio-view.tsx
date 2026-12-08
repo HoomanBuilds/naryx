@@ -198,7 +198,7 @@ export function PortfolioView() {
           <h1>Portfolio</h1>
           <p>Balances, open packages, and your trading accounts across test networks. Balance reads need no signature. Claims, approvals, cash-market trades, and optional test-pool actions each require your explicit wallet approval.</p>
         </div>
-        <div className={styles.headActions}><Link href="/events">Market events</Link><Link href="/events#predict-devnet">Prediction positions</Link><Link href="#testnet-credit">Credit</Link></div>
+        <div className={styles.headActions}><Link href="/events">Market events</Link><Link href="#prediction-holdings">Prediction positions</Link><Link href="#testnet-credit">Credit</Link></div>
       </div>
 
       <div className={styles.summary}>

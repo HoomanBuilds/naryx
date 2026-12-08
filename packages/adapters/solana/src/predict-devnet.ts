@@ -8,7 +8,8 @@ import {
 } from '@solana/web3.js';
 import { createBoundedSolanaConnection } from './bounded-connection.js';
 import {
-  ConnectionSolanaDeploymentIdentityReadPort, verifySolanaDevnetDeploymentIdentity, type SolanaDevnetProgramExpectation,
+  captureSolanaDevnetProgramIdentity, ConnectionSolanaDeploymentIdentityReadPort, verifySolanaDevnetDeploymentIdentity,
+  type SolanaDevnetProgramExpectation,
 } from './deployment-identity.js';
 
 const PROGRAM_ID = 'GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y';
@@ -19,34 +20,71 @@ const MAX_SLIPPAGE_BPS = 250n;
 const require = createRequire(import.meta.url);
 
 export type PredictDevnetMarket = Readonly<{ address: string; authority: string; title: string; rules: string;
-  closeAtMs: number; referenceEventId: string | null }>;
+  closeAtMs: number; referenceEventId: string | null; referenceMarketId?: string | null }>;
 export type PredictDevnetAction = 'buyYes' | 'buyNo' | 'sellYes' | 'sellNo' | 'claim';
 
 const DIRECTIONS = { buyYes: 'usdcToYes', buyNo: 'usdcToNo', sellYes: 'yesToUsdc', sellNo: 'noToUsdc' } as const;
+
+function readPredictDevnet(rpcUrl: string) {
+  const programId = new PublicKey(PROGRAM_ID);
+  const collateral = new PublicKey(COLLATERAL_MINT);
+  const connection = createBoundedSolanaConnection(rpcUrl, 'confirmed');
+  // The SDK publishes a CommonJS entry for Node because its Anchor peer exposes BN through CJS.
+  const { PmAmmClient, CU } = require('@pm-amm/sdk') as typeof Predict;
+  const predict = PmAmmClient.readOnly(connection, programId, collateral);
+
+  async function readStandaloneMarket(address: string) {
+    const marketKey = new PublicKey(address);
+    const market = await predict.fetchMarket(marketKey);
+    if (!market || !market.collateralMint.equals(collateral) || !market.group.equals(PublicKey.default)
+      || !predict.marketPda(BigInt(market.marketId.toString())).equals(marketKey)) {
+      throw new Error(`Market ${address} is not a standalone PREDICT Devnet market with the approved collateral`);
+    }
+    const closeAtMs = Number(market.endTs.toString()) * 1_000;
+    if (!Number.isSafeInteger(closeAtMs) || closeAtMs <= 0) throw new Error(`Market ${address} has an invalid close time`);
+    return { marketKey, market, closeAtMs };
+  }
+
+  return { programId, collateral, connection, predict, CU, readStandaloneMarket };
+}
+
+export async function capturePredictDevnetManifest(rpcUrl: string, requestedMarkets: readonly Omit<PredictDevnetMarket, 'authority' | 'closeAtMs'>[]) {
+  const reader = readPredictDevnet(rpcUrl);
+  const rpc = new ConnectionSolanaDeploymentIdentityReadPort(rpcUrl);
+  const program = await captureSolanaDevnetProgramIdentity('predict_devnet', reader.programId, rpc);
+  const markets = await Promise.all(requestedMarkets.map(async (row) => {
+    const { market, closeAtMs } = await reader.readStandaloneMarket(row.address);
+    return { ...row, authority: market.authority.toBase58(), closeAtMs };
+  }));
+  await verifySolanaDevnetDeploymentIdentity([{
+    ...program,
+    upgradeAuthority: program.upgradeAuthority ? { kind: 'EXACT', authority: program.upgradeAuthority } : { kind: 'IMMUTABLE' },
+  }], rpc);
+  return { version: 1, program: {
+    programId: program.programId.toBase58(), programDataAddress: program.programDataAddress.toBase58(),
+    deploymentSlot: program.deploymentSlot.toString(), upgradeAuthority: program.upgradeAuthority?.toBase58() ?? null,
+    programDataHeaderIdentity: Buffer.from(program.programDataHeaderIdentity).toString('hex'),
+    programElfSha256: Buffer.from(program.programElfSha256).toString('hex'),
+  }, markets };
+}
 
 export function createPredictDevnetAdapter(options: {
   rpcUrl: string;
   program: SolanaDevnetProgramExpectation;
   markets: readonly PredictDevnetMarket[];
 }) {
-  const programId = new PublicKey(PROGRAM_ID);
-  const collateral = new PublicKey(COLLATERAL_MINT);
+  const { programId, collateral, connection, predict, CU, readStandaloneMarket } = readPredictDevnet(options.rpcUrl);
   if (!new PublicKey(options.program.programId).equals(programId)) throw new Error('PREDICT Devnet program identity mismatch');
-  const connection = createBoundedSolanaConnection(options.rpcUrl, 'confirmed');
   const identityReader = new ConnectionSolanaDeploymentIdentityReadPort(options.rpcUrl);
   const approvals = new Map(options.markets.map((market) => [market.address, market]));
-  // The SDK publishes a CommonJS entry for Node because its Anchor peer exposes BN through CJS.
-  const { PmAmmClient, CU } = require('@pm-amm/sdk') as typeof Predict;
-  const predict = PmAmmClient.readOnly(connection, programId, collateral);
 
   async function readMarket(address: string) {
     const approval = approvals.get(address);
     if (!approval) throw new Error('Market is not enabled for PREDICT Devnet');
-    const marketKey = new PublicKey(address);
-    const market = await predict.fetchMarket(marketKey);
-    if (!market || !market.collateralMint.equals(collateral) || !market.authority.equals(new PublicKey(approval.authority))
-      || !market.group.equals(PublicKey.default) || !predict.marketPda(BigInt(market.marketId.toString())).equals(marketKey)
-      || Number(market.endTs.toString()) * 1_000 !== approval.closeAtMs) throw new Error('Prediction market does not match its approved identity');
+    const { marketKey, market, closeAtMs } = await readStandaloneMarket(address);
+    if (!market.authority.equals(new PublicKey(approval.authority)) || closeAtMs !== approval.closeAtMs) {
+      throw new Error('Prediction market does not match its approved identity');
+    }
     return { approval, marketKey, market };
   }
 
