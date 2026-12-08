@@ -7,6 +7,8 @@ import type {
   WorkspaceFeed,
   WorkspaceFundingMarket,
   WorkspaceHeadline,
+  WorkspaceOption,
+  WorkspaceOptionTicker,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
   WorkspaceOutcomeObservation,
@@ -30,6 +32,7 @@ const OFFICIAL_NEWS = [
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
+const DERIVE = 'https://api.derive.xyz/v3/public/';
 const HOUR_MS = 3_600_000;
 const ET = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -219,6 +222,30 @@ function fundingMarket(value: unknown, now: number): WorkspaceFundingMarket | nu
     nextSettlementAtMs: time(data.nextSettlementTime), markApr: decimal(data.markApr), midApr: decimal(data.midApr), floatingApr: decimal(data.floatingApr) };
 }
 
+function decimalText(value: unknown): string | null {
+  return typeof value === 'string' && /^-?(?:0|[1-9]\d{0,17})(?:\.\d{1,24})?$/.test(value) ? value : null;
+}
+
+function positiveDecimal(value: unknown): string | null {
+  const text = decimalText(value);
+  return text !== null && !text.startsWith('-') && /[1-9]/.test(text) ? text : null;
+}
+
+function option(value: unknown, now: number): WorkspaceOption | null {
+  const row = record(value);
+  const details = record(row.option_details);
+  const id = string(row.instrument_name);
+  const underlying = string(row.base_currency);
+  const quoteAsset = string(row.quote_currency);
+  const strike = positiveDecimal(details.strike);
+  const expiresAtMs = time(details.expiry);
+  const type = string(details.option_type)?.toLowerCase();
+  if (row.is_active !== true || row.instrument_type !== 'option' || !id || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id) || !underlying || !quoteAsset
+    || strike === null || expiresAtMs === null || expiresAtMs <= now) return null;
+  const kind = type === 'p' || type === 'put' ? 'put' : type === 'c' || type === 'call' ? 'call' : null;
+  return kind === null ? null : { id, underlying, quoteAsset, kind, strike, expiresAtMs, minimumAmount: positiveDecimal(row.minimum_amount) };
+}
+
 function bookSide(value: unknown, descending: boolean): (readonly [number, number])[] {
   return array(value).flatMap((row) => {
     if (!Array.isArray(row)) return [];
@@ -243,25 +270,27 @@ export function createMarketWorkspace(clock: () => number) {
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
   const newsKey = process.env.NARYX_BENZINGA_NEWS_API_KEY?.trim();
 
-  function fetchRead(url: string, ttlMs: number) {
+  function fetchRead(url: string, ttlMs: number, body?: string) {
+    const key = body === undefined ? url : `${url}\n${body}`;
     const before = clock();
-    const cached = cache.get(url);
+    const cached = cache.get(key);
     if (cached && cached.expiresAt > before) return cached.response;
     const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml' };
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
-    const response = fetch(url, { headers, signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
       return { observedAtMs: clock(), body: await res.text() };
     }).catch((error: unknown) => {
-      if (cache.get(url)?.response === response) cache.delete(url);
+      if (cache.get(key)?.response === response) cache.delete(key);
       throw error;
     });
-    cache.delete(url);
+    cache.delete(key);
     if (cache.size >= 150) {
       const first = cache.keys().next().value;
       if (first !== undefined) cache.delete(first);
     }
-    cache.set(url, { expiresAt: before + ttlMs, response });
+    cache.set(key, { expiresAt: before + ttlMs, response });
     return response;
   }
 
@@ -298,6 +327,26 @@ export function createMarketWorkspace(clock: () => number) {
   return {
     perps,
     equities,
+    async options(currency: string, page: number): Promise<WorkspaceFeed<WorkspaceOption> & { pages: number }> {
+      const data = await fetchRead(`${DERIVE}get_all_instruments`, 90_000, JSON.stringify({ instrument_type: 'option', expired: false,
+        currency: currency || null, page, page_size: 100 }));
+      const payload = record(JSON.parse(data.body));
+      if (!Array.isArray(payload.instruments)) throw new Error('Derive instruments unavailable');
+      const pages = record(payload.pagination).num_pages;
+      const entries = payload.instruments.flatMap((row) => option(row, clock()) ?? []);
+      return { entries, pages: typeof pages === 'number' && Number.isSafeInteger(pages) && pages >= 0 ? pages : 1,
+        source: 'Derive', observedAtMs: data.observedAtMs };
+    },
+    async optionTicker(instrument: string): Promise<WorkspaceOptionTicker> {
+      const data = await fetchRead(`${DERIVE}get_ticker`, 10_000, JSON.stringify({ instrument_name: instrument }));
+      const row = record(JSON.parse(data.body));
+      const at = row.t;
+      if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0 || at > clock() + 30_000) throw new Error('Derive ticker unavailable');
+      const greeks = record(row.option_pricing);
+      return { observedAtMs: at, bid: positiveDecimal(row.b), ask: positiveDecimal(row.a), bidSize: positiveDecimal(row.B), askSize: positiveDecimal(row.A),
+        mark: positiveDecimal(row.M), index: positiveDecimal(row.I), delta: decimalText(greeks.d), gamma: decimalText(greeks.g),
+        vega: decimalText(greeks.v), theta: decimalText(greeks.t) };
+    },
     async fundingMarkets(): Promise<WorkspaceFeed<WorkspaceFundingMarket> & { complete: boolean }> {
       const entries = new Map<number, WorkspaceFundingMarket>();
       const seen = new Set<string>();

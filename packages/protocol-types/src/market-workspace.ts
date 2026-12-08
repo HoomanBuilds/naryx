@@ -124,3 +124,27 @@ export interface WorkspaceFundingMarket {
   readonly midApr: number | null;
   readonly floatingApr: number | null;
 }
+
+export interface WorkspaceOption {
+  readonly id: string;
+  readonly underlying: string;
+  readonly quoteAsset: string;
+  readonly kind: 'put' | 'call';
+  readonly strike: string;
+  readonly expiresAtMs: number;
+  readonly minimumAmount: string | null;
+}
+
+export interface WorkspaceOptionTicker {
+  readonly observedAtMs: number;
+  readonly bid: string | null;
+  readonly ask: string | null;
+  readonly bidSize: string | null;
+  readonly askSize: string | null;
+  readonly mark: string | null;
+  readonly index: string | null;
+  readonly delta: string | null;
+  readonly gamma: string | null;
+  readonly vega: string | null;
+  readonly theta: string | null;
+}

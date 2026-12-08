@@ -20,6 +20,7 @@ import { EquityCatalogue } from "./equity-catalogue";
 import { PerpExplorer } from "./perp-explorer";
 import { BaseSepoliaSpot } from "./base-sepolia-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
+import { OptionMarketBoard } from "./option-market-board";
 import styles from "./pages.module.css";
 
 const WATCHLIST_KEY = "naryx.terminal.market-watchlist.v1";
@@ -168,6 +169,7 @@ export function MarketsView() {
       <PerpExplorer baseUrl={publicApiBaseUrl} />
       <BaseSepoliaSpot />
       <FundingRateMarkets baseUrl={publicApiBaseUrl} />
+      <OptionMarketBoard baseUrl={publicApiBaseUrl} />
 
       <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 

@@ -993,6 +993,17 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.fundingMarkets().catch(() => { throw new RequestError(503, 'RATES_UNAVAILABLE', 'Funding-rate markets are unavailable.'); });
     }
+    if (path === '/v1/workspace/options') {
+      onlyParams(url, ['currency', 'page']);
+      const currency = url.searchParams.get('currency') ?? '';
+      const page = url.searchParams.get('page') ?? '0';
+      if (!/^[A-Z0-9]{0,16}$/.test(currency) || !/^\d{1,4}$/.test(page)) throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market search.');
+      return workspace.options(currency, Number(page)).catch(() => { throw new RequestError(503, 'OPTIONS_UNAVAILABLE', 'Derive option markets are unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/options\/([A-Za-z0-9_.:-]{1,80})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.optionTicker(match[1] as string).catch(() => { throw new RequestError(503, 'OPTION_UNAVAILABLE', 'The Derive ticker is unavailable.'); });
+    }
     if ((match = /^\/v1\/workspace\/equities\/([A-Za-z0-9.-]{1,32})\/quote$/.exec(path)) !== null) {
       onlyParams(url, ['side', 'size']);
       const side = url.searchParams.get('side');

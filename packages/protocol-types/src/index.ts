@@ -1871,6 +1871,8 @@ export type {
   WorkspaceEventList,
   WorkspaceFeed,
   WorkspaceFundingMarket,
+  WorkspaceOption,
+  WorkspaceOptionTicker,
   WorkspaceHeadline,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
