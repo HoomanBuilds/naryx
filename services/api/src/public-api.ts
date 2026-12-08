@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import bs58 from "bs58";
 import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
+import { loadPredictDevnetWorkspace, parsePredictOrder, parsePredictRead } from './predict-devnet-workspace.js';
 import {
   compareProtocolIds,
   admitPrivateRfqEnvelope,
@@ -520,6 +521,15 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   const { windowMs, maxRequests } = options.rateLimit;
   const clockMs = options.clockMs ?? Date.now;
   const workspace = createMarketWorkspace(clockMs);
+  let predict: ReturnType<typeof loadPredictDevnetWorkspace> | undefined;
+  function predictRuntime() {
+    if (predict === undefined) {
+      try { predict = loadPredictDevnetWorkspace(process.env); }
+      catch { throw new RequestError(503, 'PREDICT_CONFIGURATION', 'PREDICT Devnet has an invalid market manifest.'); }
+    }
+    if (predict === null) throw new RequestError(503, 'PREDICT_UNCONFIGURED', 'No PREDICT Devnet markets have been qualified.');
+    return predict;
+  }
   const bookClock = createPackageBookClock(options);
   const limiter = createRateLimiter({ windowMs, maxRequests, clockMs });
   const strategyOrderIntake = options.strategyOrderIntake ?? (
@@ -931,6 +941,30 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   function readRoutes(url: URL): unknown {
     const path = url.pathname;
     let match: RegExpExecArray | null;
+    if (path === '/v1/workspace/predict/markets') {
+      onlyParams(url, []);
+      return predictRuntime().list().then((markets) => ({ markets })).catch(() => {
+        throw new RequestError(503, 'PREDICT_UNAVAILABLE', 'PREDICT Devnet could not verify the reviewed markets.');
+      });
+    }
+    if (path === '/v1/workspace/predict/position' || path === '/v1/workspace/predict/status') {
+      onlyParams(url, path.endsWith('/position') ? ['market', 'owner'] : ['market', 'owner', 'signature', 'lastValidBlockHeight']);
+      let input: ReturnType<typeof parsePredictRead>;
+      try { input = parsePredictRead(url); }
+      catch { throw new RequestError(400, 'INVALID_REQUEST', 'A valid Devnet wallet and market are required.'); }
+      const runtime = predictRuntime();
+      if (path.endsWith('/position')) return runtime.position(input.market, input.owner).catch(() => {
+        throw new RequestError(503, 'PREDICT_UNAVAILABLE', 'PREDICT Devnet position is unavailable.');
+      });
+      const signature = url.searchParams.get('signature') ?? '';
+      const blockHeight = Number(url.searchParams.get('lastValidBlockHeight'));
+      if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature) || !Number.isSafeInteger(blockHeight) || blockHeight <= 0) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Confirmation requires a Devnet signature and a block-height bound.');
+      }
+      return runtime.status(signature, input.owner, input.market, blockHeight).catch(() => {
+        throw new RequestError(503, 'PREDICT_UNAVAILABLE', 'PREDICT Devnet confirmation is unavailable.');
+      });
+    }
     if (path === '/v1/workspace/events') {
       onlyParams(url, ['category', 'query']);
       const category = WORKSPACE_CATEGORIES.find((entry) => entry === (url.searchParams.get('category') ?? 'all'));
@@ -1854,6 +1888,15 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   async function computeRoutes(request: IncomingMessage, url: URL): Promise<unknown> {
     onlyParams(url, []);
     const path = url.pathname;
+    if (path === '/v1/workspace/predict/prepare') {
+      const body = await readProtocolBody(request);
+      let input: ReturnType<typeof parsePredictOrder>;
+      try { input = parsePredictOrder(body); }
+      catch { throw new RequestError(400, 'INVALID_REQUEST', 'Choose a Devnet market, wallet, action and exact amount.'); }
+      return predictRuntime().prepare(input).catch(() => {
+        throw new RequestError(409, 'PREDICT_QUOTE_UNAVAILABLE', 'The venue could not prepare that trade. Check balances or request a fresh quote.');
+      });
+    }
     const privateRfqAcceptanceMatch = /^\/v1\/rfqs\/private\/([0-9a-f]{64})\/accept$/.exec(path);
     const sealedAuctionAwardMatch = /^\/v1\/auctions\/sealed\/([0-9a-f]{64})\/award$/.exec(path);
     const activationPreparationMatch = /^\/v1\/order-activations\/attempts\/([0-9a-f]{64})\/prepare$/.exec(path);

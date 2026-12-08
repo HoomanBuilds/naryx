@@ -194,6 +194,37 @@ is restricted to the pool's dedicated test cohort and a wallet signature binding
 Operator epoch preparation, execution and close are not public browser endpoints. Funding is a
 separate action; enabling these routes neither deposits funds nor makes an empty pool liquid.
 
+## PREDICT Devnet outcome trading
+
+The terminal reads Jupiter for public prediction market context. Events and Portfolio also link to PREDICT for wallet-signed buys, sells, and claims on Solana Devnet. The PREDICT route verifies the Devnet genesis, the reviewed program deployment, and the exact market, authority, mock-USDC mint, and close time before preparing an unsigned transaction. The service needs only a read and simulation RPC connection.
+
+Set `NARYX_PREDICT_DEVNET_MANIFEST` to an absolute path outside the repository and use the existing `NARYX_SOLANA_DEVNET_RPC_URL`. Use a reviewed market already deployed on PREDICT Devnet. The manifest pins the program header and deployed ELF with the same hash routines as the Solana deployment identity reader. The market rules describe the venue's actual resolution authority and criterion.
+
+```json
+{
+  "version": 1,
+  "program": {
+    "programId": "PREDICT_DEVNET_PROGRAM_ID",
+    "programDataAddress": "REVIEWED_PROGRAM_DATA_ADDRESS",
+    "deploymentSlot": "REVIEWED_SLOT_AS_DECIMAL_STRING",
+    "upgradeAuthority": "REVIEWED_UPGRADE_AUTHORITY_OR_NULL",
+    "programDataHeaderIdentity": "REVIEWED_HEADER_SHA256_HEX",
+    "programElfSha256": "REVIEWED_ELF_SHA256_HEX"
+  },
+  "markets": [
+    {
+      "address": "REVIEWED_BINARY_MARKET_ADDRESS",
+      "authority": "REVIEWED_MARKET_RESOLUTION_AUTHORITY",
+      "title": "Reviewed question",
+      "rules": "Exact resolution terms and source",
+      "closeAtMs": 0
+    }
+  ]
+}
+```
+
+Fill all placeholders with reviewed Devnet values. Use JSON `null` for an immutable program. The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
+
 ## Cross-domain wallet approval proxy
 
 `NARYX_CROSS_DOMAIN_APPROVAL_ORIGIN` optionally enables two terminal routes:

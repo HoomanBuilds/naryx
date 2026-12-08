@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
 import { EventOddsChart } from "./event-odds-chart";
+import { PredictDevnetTrading } from "./predict-devnet-trading";
 import { useMarketWorkspace } from "./use-market-workspace";
 import layout from "./pages.module.css";
 import styles from "./market-workspace.module.css";
@@ -213,6 +214,7 @@ function EventsWorkspace({ baseUrl, initialSymbol }: { baseUrl: string | null; i
           {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} /> : <p className={styles.notice}>Select a listed event to see the details.</p>}
           <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
           <HeadlinePanel baseUrl={baseUrl} symbol={symbol} />
+          <PredictDevnetTrading baseUrl={baseUrl} />
         </div>
       </div>
     </main>

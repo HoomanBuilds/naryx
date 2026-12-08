@@ -20,12 +20,19 @@
   },
   "types": "./dist/index.d.ts",
   "sideEffects": false,
-  "files": ["dist"],
-  "engines": {"node": ">=20.19.0"},
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "dependencies": {
+    "@anchor-lang/core": "1.0.1",
     "@coral-xyz/anchor": "0.32.1",
     "@naryx/adapter-core": "file:../../adapter-core",
     "@naryx/protocol-types": "file:../../protocol-types",
+    "@pm-amm/sdk": "0.2.0",
+    "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.99.0"
   },
   "devDependencies": {
