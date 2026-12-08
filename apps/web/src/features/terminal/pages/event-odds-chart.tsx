@@ -1,17 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { WorkspaceOutcomeObservation, WorkspacePerpCandle } from "@naryx/sdk";
 import { CandlestickSeries, ColorType, createChart, LineSeries, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { CHART_COLORS } from "../pro/chart-colors";
 import styles from "./market-workspace.module.css";
 
-export function EventOddsChart({ observations, candles = [], onReplay }: { observations: readonly WorkspaceOutcomeObservation[];
-  candles?: readonly WorkspacePerpCandle[]; onReplay?: (atMs: number | null) => void }) {
+export function EventOddsChart({ observations, candles = [], cursor = null, onReplay }: { observations: readonly WorkspaceOutcomeObservation[];
+  candles?: readonly WorkspacePerpCandle[]; cursor?: number | null; onReplay?: (atMs: number | null) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const series = useRef<ISeriesApi<"Line"> | null>(null);
   const priceSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const [cursor, setCursor] = useState<number | null>(null);
   const nextSample = cursor === null ? -1 : observations.findIndex((item) => item.atMs > cursor);
   const index = nextSample < 0 ? observations.length - 1 : nextSample - 1;
   const sample = observations[index];
@@ -53,14 +52,13 @@ export function EventOddsChart({ observations, candles = [], onReplay }: { obser
   return (
     <>
       <div ref={host} className={showOdds && showPrice ? styles.combinedChart : styles.oddsChart} aria-label={showOdds ? "Event odds and available reference market history" : "Market price history"} />
-      {showOdds ? <div className={styles.replay}>
+      {showOdds && onReplay ? <div className={styles.replay}>
         <label><span>Replay observed odds</span><input type="range" min={0} max={Math.max(0, observations.length - 1)} value={Math.max(0, index)} onChange={(e) => {
           const selected = observations[Number(e.target.value)]?.atMs ?? null;
-          setCursor(selected);
-          onReplay?.(selected);
+          onReplay(selected);
         }} /></label>
         {sample ? <output>{new Date(sample.atMs).toLocaleString()} <strong>{(sample.yesPriceMicros / 10_000).toFixed(1)}%</strong></output> : null}
-        {cursor !== null ? <button type="button" onClick={() => { setCursor(null); onReplay?.(null); }}>Latest</button> : null}
+        {cursor !== null ? <button type="button" onClick={() => onReplay(null)}>Latest</button> : null}
       </div> : null}
     </>
   );

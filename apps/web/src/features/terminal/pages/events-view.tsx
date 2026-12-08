@@ -8,6 +8,7 @@ import type {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { formatUnits } from "viem";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
 import { EventOddsChart } from "./event-odds-chart";
@@ -22,7 +23,8 @@ import styles from "./market-workspace.module.css";
 const CATEGORIES = ["all", "finance", "economics", "crypto", "tech", "sports", "politics", "culture"] as const;
 const LABELS = { all: "All events", finance: "Equities & finance", economics: "Macro", crypto: "Crypto", tech: "Technology", sports: "Sports", politics: "Politics", culture: "Culture" };
 type Category = typeof CATEGORIES[number];
-type MarketDetail = { market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null; historyToken: string | null };
+type MarketDetail = { market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null;
+  historyToken: string | null; recordedTimesMs?: readonly number[] };
 type RecordedBook = { snapshot: { observedAtMs: number; depth: WorkspaceOutcomeDepth;
   market: Pick<WorkspaceOutcomeMarket, "provider" | "buyYesMicros" | "sellYesMicros" | "buyNoMicros" | "sellNoMicros"> } | null };
 
@@ -122,6 +124,40 @@ function Ticket({ baseUrl, market, eventId, depth }: { baseUrl: string | null; m
   );
 }
 
+function RecordedSellEstimate({ depth }: { depth: WorkspaceOutcomeDepth | null }) {
+  const [side, selectSide] = useState<"yes" | "no">("yes");
+  const [size, setSize] = useState("100");
+  const scale = BigInt(1_000_000);
+  const requested = /^\d{1,7}$/.test(size) ? BigInt(size) * scale : BigInt(0);
+  let remaining = requested;
+  let proceeds = BigInt(0);
+  for (const level of depth?.[side] ?? []) {
+    if (remaining === BigInt(0)) break;
+    if (!Number.isSafeInteger(level.priceMicros) || level.priceMicros < 0 || level.priceMicros > 1_000_000
+      || !/^\d{1,18}(?:\.\d{1,6})?$/.test(level.contracts)) continue;
+    const [whole, fraction = ""] = level.contracts.split(".");
+    const available = BigInt(whole! + fraction.padEnd(6, "0"));
+    const matched = remaining < available ? remaining : available;
+    remaining -= matched;
+    proceeds += matched * BigInt(level.priceMicros);
+  }
+  return <aside className={`${styles.panel} ${styles.ticket}`} aria-label="Historical order estimate">
+    <h2>Estimate a historical sell</h2>
+    <div className={styles.segments}>
+      <button type="button" aria-pressed={side === "yes"} onClick={() => selectSide("yes")}>YES</button>
+      <button type="button" aria-pressed={side === "no"} onClick={() => selectSide("no")}>NO</button>
+    </div>
+    <label className={styles.field}>Contracts <input value={size} onChange={(event) => setSize(event.target.value)} inputMode="numeric" maxLength={7} /></label>
+    {!depth ? <p className={styles.notice}>Select a time with a recorded order book.</p> : requested === BigInt(0) ? <p className={styles.notice}>Enter a positive number of contracts.</p>
+      : <dl className={styles.metrics}>
+        <div><dt>Estimated fill</dt><dd>{formatUnits(requested - remaining, 6)}</dd></div>
+        <div><dt>Contracts left unfilled</dt><dd>{formatUnits(remaining, 6)}</dd></div>
+        <div><dt>Estimated proceeds before fees</dt><dd>${formatUnits(proceeds / scale, 6)}</dd></div>
+      </dl>}
+    <p className={styles.caption}>The estimate walks the retained bids from highest to lowest. Queue changes, latency and fees are outside this estimate.</p>
+  </aside>;
+}
+
 function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; eventId: string; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
   const { data, error } = useMarketWorkspace<MarketDetail>(baseUrl, `/v1/workspace/markets/${encodeURIComponent(item.id)}`, 18_000);
   const token = data?.historyToken;
@@ -136,6 +172,7 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
   const historical = replayAt === null ? null : recorded.data?.snapshot ?? null;
   const displayedDepth = replayAt === null ? depth : historical?.depth ?? null;
   const displayedQuote = replayAt === null ? market : historical?.market ?? null;
+  const captures = data?.recordedTimesMs ?? [];
   return (
     <div className={styles.detailGrid}>
       <div className={styles.detailMain}>
@@ -144,25 +181,31 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
           <dl className={styles.stats}>
             <div><dt>YES bid / ask</dt><dd>{price(displayedQuote?.sellYesMicros ?? null)} / {price(displayedQuote?.buyYesMicros ?? null)}</dd></div>
             <div><dt>NO bid / ask</dt><dd>{price(displayedQuote?.sellNoMicros ?? null)} / {price(displayedQuote?.buyNoMicros ?? null)}</dd></div>
-            <div><dt>Trade cutoff</dt><dd>{date(market.closeAtMs)}</dd></div>
+            {replayAt === null ? <div><dt>Trade cutoff</dt><dd>{date(market.closeAtMs)}</dd></div> : null}
             {market.result && (replayAt === null || (market.resolvedAtMs !== null && market.resolvedAtMs <= replayAt))
               ? <div><dt>Resolved {date(market.resolvedAtMs)}</dt><dd>{market.result.toUpperCase()}</dd></div> : null}
           </dl>
           {error ? <p className={styles.notice} role="status">Live detail unavailable. Showing the last available market context.</p> : null}
           {odds.length > 0 || candles.length > 0 ? <>
-            <EventOddsChart observations={odds} candles={candles} onReplay={setReplayAt} />
+            <EventOddsChart observations={odds} candles={candles} cursor={replayAt} onReplay={setReplayAt} />
             {candles.length > 0 ? <p className={styles.caption}>Reference price: {context?.market.symbol} perp, finalized hourly candles. Sources {Array.from(new Set(candles.map((bar) => bar.source))).join(", ")}.</p> : null}
             {history.data ? <p className={styles.caption}>Historical YES prices from {history.data.source}. Updated {date(history.data.observedAtMs)}.</p> : null}
           </> : <p className={styles.notice}>{history.loading ? "Loading odds history" : "Historical odds are unavailable for this outcome."}</p>}
           <details className={styles.rules} open>
-            <summary>Resolution rules</summary>
+            <summary>{replayAt === null ? "Resolution rules" : "Current resolution rules"}</summary>
             <p>{market.rules ?? "The provider has not published rules for this outcome."}</p>
           </details>
-          <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} eventId={eventId} />
+          {replayAt === null ? <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} eventId={eventId} /> : null}
         </section>
         <section className={styles.panel}>
           <div className={styles.panelHead}><h2>{replayAt === null ? "Order book" : "Recorded order book"}</h2>
             {displayedDepth ? <span>Observed {date(historical?.observedAtMs ?? displayedDepth.observedAtMs)}</span> : null}</div>
+          {captures.length > 0 || replayAt !== null ? <label className={styles.field}>Order book time <select value={replayAt ?? "live"}
+            onChange={(event) => setReplayAt(event.target.value === "live" ? null : Number(event.target.value))}>
+            <option value="live">Live</option>
+            {replayAt !== null && !captures.includes(replayAt) ? <option value={replayAt}>{date(replayAt)} (chart)</option> : null}
+            {captures.map((at) => <option value={at} key={at}>{date(at)}</option>)}
+          </select></label> : null}
           {displayedDepth ? <div className={styles.books}>
             {(["yes", "no"] as const).map((side) => <div key={side}>
               <table><caption>{side.toUpperCase()} bids</caption>
@@ -181,8 +224,7 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
         {macro ? <OfficialPublications baseUrl={baseUrl} asOf={replayAt} /> : null}
       </div>
       {replayAt === null ? <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
-        : <aside className={`${styles.panel} ${styles.ticket}`} aria-label="Historical replay"><h2>Replay</h2>
-          <p className={styles.caption}>Select Latest on the chart to return to current quotes and the order ticket.</p></aside>}
+        : <RecordedSellEstimate depth={displayedDepth} />}
     </div>
   );
 }

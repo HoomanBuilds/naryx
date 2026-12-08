@@ -571,7 +571,8 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       return { entries: [...entries.values()].sort((a, b) => (b.publishedAtMs ?? 0) - (a.publishedAtMs ?? 0)),
         unavailableFeeds: results.filter((item) => item.status === 'rejected').length };
     },
-    async market(id: string): Promise<{ market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null; historyToken: string | null }> {
+    async market(id: string): Promise<{ market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null;
+      historyToken: string | null; recordedTimesMs: number[] }> {
       const safeId = encodeURIComponent(id);
       const [details, book] = await Promise.allSettled([
         fetchRead(`${JUPITER}/markets/${safeId}`, 10_000), fetchRead(`${JUPITER}/orderbook/${safeId}`, 10_000),
@@ -590,9 +591,13 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
           market: { provider, buyYesMicros, sellYesMicros, buyNoMicros, sellNoMicros } }); }
         catch { /* Live data stays available if history storage fails. */ }
       }
+      let recordedTimesMs: number[] = [];
+      try { recordedTimesMs = retainedBooks.timesThrough(id, clock()); }
+      catch { /* Live data stays available if the replay index cannot be read. */ }
       return {
         market,
         depth,
+        recordedTimesMs,
         historyToken: detail.provider === 'polymarket' && yesToken !== null && /^\d{1,78}$/.test(yesToken) ? yesToken : null,
       };
     },

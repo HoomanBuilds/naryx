@@ -4,6 +4,7 @@ import { openDurableDatabase } from './durable-sqlite.js';
 const MINUTE_MS = 60_000;
 const MAX_SNAPSHOT_AGE_MS = 30 * MINUTE_MS;
 const HISTORY_MS = 7 * 24 * 60 * MINUTE_MS;
+const MAX_REPLAY_TIMES = 120;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS outcome_book_observations (
   market_id TEXT NOT NULL,
@@ -25,6 +26,7 @@ export type EventBookSnapshot = {
 export interface EventBookHistory {
   record(marketId: string, snapshot: EventBookSnapshot): void;
   atOrBefore(marketId: string, atMs: number): EventBookSnapshot | null;
+  timesThrough(marketId: string, atMs: number): number[];
 }
 
 export function memoryEventBookHistory(): EventBookHistory {
@@ -50,6 +52,10 @@ export function memoryEventBookHistory(): EventBookHistory {
       }
       return null;
     },
+    timesThrough(marketId, atMs) {
+      return (samples.get(marketId) ?? []).filter((row) => row.observedAtMs >= atMs - HISTORY_MS && row.observedAtMs <= atMs)
+        .slice(-MAX_REPLAY_TIMES).reverse().map((row) => row.observedAtMs);
+    },
   };
 }
 
@@ -58,6 +64,8 @@ export function openEventBookHistory(path: string): EventBookHistory & { close()
   const write = db.prepare('INSERT OR IGNORE INTO outcome_book_observations (market_id, minute, at_ms, snapshot) VALUES (?, ?, ?, ?)');
   const read = db.prepare<[string, number, number], { snapshot: string }>(`SELECT snapshot FROM outcome_book_observations
     WHERE market_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC LIMIT 1`);
+  const readTimes = db.prepare<[string, number, number, number], { at_ms: number }>(`SELECT at_ms FROM outcome_book_observations
+    WHERE market_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC LIMIT ?`);
   const prune = db.transaction((now: number) => {
     db.prepare('DELETE FROM outcome_book_observations WHERE at_ms < ?').run(now - HISTORY_MS);
     db.prepare(`DELETE FROM outcome_book_observations WHERE rowid IN (
@@ -74,6 +82,9 @@ export function openEventBookHistory(path: string): EventBookHistory & { close()
     atOrBefore(marketId, atMs) {
       const result = read.get(marketId, atMs - MAX_SNAPSHOT_AGE_MS, atMs);
       return result ? JSON.parse(result.snapshot) as EventBookSnapshot : null;
+    },
+    timesThrough(marketId, atMs) {
+      return readTimes.all(marketId, atMs - HISTORY_MS, atMs, MAX_REPLAY_TIMES).map((row) => row.at_ms);
     },
     close() { db.close(); },
   };
