@@ -25,6 +25,12 @@ const JUPITER = 'https://api.jup.ag/prediction/v1';
 const JUPITER_API = 'https://api.jup.ag/';
 const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const BLS_CALENDAR = 'https://www.bls.gov/schedule/news_release/bls.ics';
+const FED_CALENDAR = 'https://www.federalreserve.gov/newsevents';
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] as const;
+const FED_EVENT_NAMES = new Map([
+  ['FOMC Meeting', ['statement', 'FOMC rate decision']], ['FOMC Press Conference', ['press-conference', 'FOMC press conference']],
+  ['FOMC Minutes', ['minutes', 'FOMC meeting minutes']],
+]);
 const OFFICIAL_NEWS = [
   { source: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
   { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/cpi.rss', releaseSeries: 'cpi' },
@@ -145,6 +151,27 @@ function rssText(value: string): string {
     if (!entity.startsWith('#')) return entities[entity] ?? original;
     const code = entity[1] === 'x' ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
     return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : original;
+  });
+}
+
+function fedCalendar(html: string, year: number, month: number, sourceUrl: string): WorkspaceEvent[] {
+  const section = /<h4\b[^>]*>\s*FOMC Meetings\s*<\/h4>([\s\S]*?)(?=<h4\b|$)/i.exec(html)?.[1];
+  if (!section) return [];
+  const field = (row: string, column: number) => {
+    const text = new RegExp(`<div class="col-xs-${column}">\\s*<p>([\\s\\S]*?)<\\/p>`, 'i').exec(row)?.[1];
+    return text ? rssText(text.replace(/<[^>]+>/g, '')).trim() : '';
+  };
+  return section.split(/<div class="panel-body">/i).slice(1).flatMap((row) => {
+    const event = FED_EVENT_NAMES.get(field(row, 7));
+    const time = /^(1[0-2]|[1-9]):([0-5]\d)\s+([ap])\.m\.$/i.exec(field(row, 2));
+    const day = field(row, 3);
+    if (!event || !time || !/^\d{1,2}$/.test(day) || Number(day) <= 0 || Number(day) > new Date(Date.UTC(year, month, 0)).getUTCDate()) return [];
+    const date = `${year}${String(month).padStart(2, '0')}${day.padStart(2, '0')}`;
+    const hour = Number(time[1]) % 12 + (time[3]?.toLowerCase() === 'p' ? 12 : 0);
+    const releaseAtMs = easternTime(`${date}T${String(hour).padStart(2, '0')}${time[2]}00`);
+    if (releaseAtMs === null) return [];
+    return [{ id: `fed-fomc-${date}-${event[0]}`, title: event[1]!, category: 'economics', source: 'Federal Reserve',
+      sourceUrl, releaseAtMs, closeAtMs: null, tags: ['release', 'FOMC', 'rates'], markets: [] }];
   });
 }
 
@@ -309,7 +336,7 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     const before = clock();
     const cached = cache.get(key);
     if (cached && cached.expiresAt > before) return cached.response;
-    const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml' };
+    const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml, text/html' };
     const sec = url === SEC_TICKERS || url.startsWith(SEC_SUBMISSIONS);
     if (sec) {
       secRequests = secRequests.filter((startedAt) => before - startedAt < 1_000);
@@ -349,6 +376,26 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
   async function releases(): Promise<WorkspaceFeed<WorkspaceEvent>> {
     const data = await fetchRead(BLS_CALENDAR, 10 * 60_000);
     return { source: 'Bureau of Labor Statistics', observedAtMs: data.observedAtMs, entries: calendar(data.body, clock()) };
+  }
+
+  async function fedMonth(year: number, month: number): Promise<WorkspaceFeed<WorkspaceEvent>> {
+    const sourceUrl = `${FED_CALENDAR}/${year}-${MONTHS[month - 1]}.htm`;
+    const data = await fetchRead(sourceUrl, 60 * 60_000);
+    return { source: 'Federal Reserve', observedAtMs: data.observedAtMs, entries: fedCalendar(data.body, year, month, sourceUrl) };
+  }
+
+  async function releaseCalendar(): Promise<WorkspaceFeed<WorkspaceEvent>> {
+    const now = clock();
+    const parts = Object.fromEntries(ET.formatToParts(now).map((part) => [part.type, Number(part.value)]));
+    const year = parts.year!;
+    const month = parts.month!;
+    const results = await Promise.allSettled([releases(), fedMonth(year, month), fedMonth(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1)]);
+    const feeds = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+    if (!feeds.length) throw new Error('Official release calendars are unavailable');
+    const entries = new Map(feeds.flatMap((feed) => feed.entries.map((row) => [row.id, row] as const)));
+    return { source: [...new Set(feeds.map((feed) => feed.source))].join(' / '), observedAtMs: Math.min(...feeds.map((feed) => feed.observedAtMs)),
+      entries: [...entries.values()].filter((row) => (row.releaseAtMs ?? 0) >= now - 7 * 86_400_000)
+        .sort((a, b) => (a.releaseAtMs ?? 0) - (b.releaseAtMs ?? 0)) };
   }
 
   async function perps(): Promise<WorkspaceFeed<WorkspacePerp>> {
@@ -490,7 +537,9 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       };
     },
     async events(category: Category, query: string): Promise<WorkspaceEventList> {
-      const [predictionFeed, calendarFeed] = await Promise.allSettled([predictions(category, query), releases()]);
+      const [predictionFeed, calendarFeed] = await Promise.allSettled([
+        predictions(category, query), category === 'all' || category === 'economics' ? releaseCalendar() : Promise.resolve(null),
+      ]);
       return {
         predictions: predictionFeed.status === 'fulfilled' ? predictionFeed.value : null,
         calendar: calendarFeed.status === 'fulfilled' ? calendarFeed.value : null,
@@ -498,6 +547,8 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     },
     async eventById(id: string): Promise<WorkspaceEvent | null> {
       if (id.startsWith('bls-')) return (await releases()).entries.find((entry) => entry.id === id) ?? null;
+      const fedDate = /^fed-fomc-(20\d{2})(0[1-9]|1[0-2])\d{2}-(?:statement|press-conference|minutes)$/.exec(id);
+      if (fedDate) return (await fedMonth(Number(fedDate[1]), Number(fedDate[2]))).entries.find((entry) => entry.id === id) ?? null;
       const response = await fetchRead(`${JUPITER}/events/${encodeURIComponent(id)}`, 30_000);
       const payload = record(JSON.parse(response.body));
       const entry = event(payload.data ?? payload);
