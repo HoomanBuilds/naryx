@@ -8,6 +8,7 @@ export const AAVE_BASE_SEPOLIA = {
   weth: '0x4200000000000000000000000000000000000006',
   usdc: '0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f',
   aWeth: '0x73a5bB60b0B0fc35710DDc0ea9c407031E31Bdbb',
+  aUsdc: '0x10F1A9D11CDf50041f3f8cB7191CBE2f31750ACC',
   debtUsdc: '0xFB3e85601b7fEb3691bbb8779Ef0E1069E347204',
 } as const;
 
@@ -18,7 +19,9 @@ export const AAVE_POOL_ABI = parseAbi([
   'function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)',
   'function borrow(address asset, uint256 amount, uint256 interestRateMode, uint16 referralCode, address onBehalfOf)',
   'function repay(address asset, uint256 amount, uint256 interestRateMode, address onBehalfOf) returns (uint256)',
+  'function repayWithATokens(address asset, uint256 amount, uint256 interestRateMode) returns (uint256)',
   'function withdraw(address asset, uint256 amount, address to) returns (uint256)',
+  'event Repay(address indexed reserve, address indexed user, address indexed repayer, uint256 amount, bool useATokens)',
 ]);
 
 export const AAVE_TRANSITION_ABI = parseAbi([
@@ -42,19 +45,35 @@ export function aaveTransitionTransaction(to: Address, limits: AaveTransitionLim
   return { to, data: encodeFunctionData({ abi: AAVE_TRANSITION_ABI, functionName: 'execute', args: [limits] }), value: '0' } as const;
 }
 
-export type AaveSepoliaAction = 'supply' | 'borrow' | 'repay' | 'withdraw';
+export type AaveSepoliaAction = 'supply' | 'supplyUsdc' | 'borrow' | 'repay' | 'repaySupplied' | 'withdraw' | 'withdrawUsdc';
 
 export function aaveSepoliaLoanTransaction(action: AaveSepoliaAction, owner: Address, amount: bigint, approve: boolean) {
   if (amount <= 0n || amount >= 1n << 128n) throw new Error('Amount is outside the supported range.');
   const market = AAVE_BASE_SEPOLIA;
+  const asset = action === 'supply' || action === 'withdraw' ? market.weth : market.usdc;
   if (approve) {
-    if (action !== 'supply' && action !== 'repay') throw new Error('This action does not require an allowance.');
-    return { to: action === 'supply' ? market.weth : market.usdc,
-      data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [market.pool, amount] }), value: '0' } as const;
+    if (action !== 'supply' && action !== 'supplyUsdc' && action !== 'repay') throw new Error('This action does not require an allowance.');
+    return { to: asset, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [market.pool, amount] }), value: '0' } as const;
   }
-  const data = action === 'supply' ? encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'supply', args: [market.weth, amount, owner, 0] })
-    : action === 'borrow' ? encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'borrow', args: [market.usdc, amount, 2n, 0, owner] })
-      : action === 'repay' ? encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'repay', args: [market.usdc, amount, 2n, owner] })
-        : encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'withdraw', args: [market.weth, amount, owner] });
+  let data;
+  switch (action) {
+    case 'supply':
+    case 'supplyUsdc':
+      data = encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'supply', args: [asset, amount, owner, 0] });
+      break;
+    case 'withdraw':
+    case 'withdrawUsdc':
+      data = encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'withdraw', args: [asset, amount, owner] });
+      break;
+    case 'borrow':
+      data = encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'borrow', args: [asset, amount, 2n, 0, owner] });
+      break;
+    case 'repay':
+      data = encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'repay', args: [asset, amount, 2n, owner] });
+      break;
+    case 'repaySupplied':
+      data = encodeFunctionData({ abi: AAVE_POOL_ABI, functionName: 'repayWithATokens', args: [asset, amount, 2n] });
+      break;
+  }
   return { to: market.pool, data, value: '0' } as const;
 }

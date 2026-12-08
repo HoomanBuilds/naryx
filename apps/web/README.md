@@ -10,7 +10,7 @@ The Next.js application has a public website at `/` and a trading terminal. It i
 | `/trade` | Select a domain and strategy market, inspect candles and package depth, prepare a bounded order, compare whole-package quotes, sign, and track entry or exit. |
 | `/markets` | Search strategy markets, tokenized stocks and ETFs, Phoenix perps, and Boros funding rates. Quote and sign direct WETH spot swaps on Base Sepolia. |
 | `/events` | Browse releases, read prediction market rules and depth, replay available price and odds history, and trade on approved PREDICT Devnet markets. |
-| `/portfolio` | Inspect balances, strategy positions, event exposures and PREDICT positions. Manage Aave testnet collateral and variable USDC debt. |
+| `/portfolio` | Inspect balances, strategy positions, event exposures and PREDICT positions. Supply or withdraw Aave test collateral and repay variable USDC debt from your wallet or from supplied USDC. |
 | `/activity` | Inspect submitted attempts, terminal outcomes, receipts, and evidence. |
 | `/liquidity` | Inspect maker quote shards, solver capacity, and liquidity quality. |
 | `/network` | Inspect domain readiness, settlement semantics, qualification, and recovery capacity. |

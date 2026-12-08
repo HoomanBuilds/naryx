@@ -3,7 +3,7 @@
 import { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, aaveSepoliaLoanTransaction, type AaveSepoliaAction } from "@naryx/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { erc20Abi, formatUnits, parseUnits, type Address } from "viem";
+import { decodeEventLog, decodeFunctionResult, erc20Abi, formatUnits, parseUnits, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getConnection } from "wagmi/actions";
 import { baseSepoliaReadClient, type BaseSepoliaReadClient } from "@/features/wallet/evm-config";
@@ -13,7 +13,9 @@ import { AaveLoanTransition } from "./aave-loan-transition";
 import styles from "./market-workspace.module.css";
 
 const MARKET = AAVE_BASE_SEPOLIA;
-const ACTIONS = { supply: "Supply WETH", borrow: "Borrow test USDC", repay: "Repay debt", withdraw: "Withdraw WETH" } as const;
+const ACTIONS = { supply: "Supply WETH", supplyUsdc: "Supply test USDC", borrow: "Borrow test USDC", repay: "Repay from wallet",
+  repaySupplied: "Repay from supplied USDC", withdraw: "Withdraw WETH", withdrawUsdc: "Withdraw test USDC" } as const;
+type Pending = { hash: Hex; action: AaveSepoliaAction; approved: boolean; amount: bigint };
 
 async function readLoan(client: BaseSepoliaReadClient, owner: Address, minimumBlock?: bigint) {
   const [chainId, pool, weth, usdc, code] = await Promise.all([
@@ -23,18 +25,52 @@ async function readLoan(client: BaseSepoliaReadClient, owner: Address, minimumBl
     client.getCode({ address: MARKET.pool }),
   ]);
   if (chainId !== MARKET.chainId || !code || pool.toLowerCase() !== MARKET.pool.toLowerCase()
-    || weth[0].toLowerCase() !== MARKET.aWeth.toLowerCase() || usdc[2].toLowerCase() !== MARKET.debtUsdc.toLowerCase()) {
+    || weth[0].toLowerCase() !== MARKET.aWeth.toLowerCase() || usdc[0].toLowerCase() !== MARKET.aUsdc.toLowerCase()
+    || usdc[2].toLowerCase() !== MARKET.debtUsdc.toLowerCase()) {
     throw new Error("The Aave Base Sepolia pool or reserve identity changed.");
   }
   const currentBlock = await client.getBlockNumber({ cacheTime: 0 });
   const blockNumber = minimumBlock !== undefined && minimumBlock > currentBlock ? minimumBlock : currentBlock;
   const balance = (token: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner], blockNumber });
   const allowance = (token: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, MARKET.pool], blockNumber });
-  const [account, wethBalance, usdcBalance, supply, debt, wethAllowance, usdcAllowance] = await Promise.all([
+  const [account, wethBalance, usdcBalance, supply, usdcSupply, debt, wethAllowance, usdcAllowance] = await Promise.all([
     client.readContract({ address: MARKET.pool, abi: AAVE_POOL_ABI, functionName: "getUserAccountData", args: [owner], blockNumber }),
-    balance(MARKET.weth), balance(MARKET.usdc), balance(MARKET.aWeth), balance(MARKET.debtUsdc), allowance(MARKET.weth), allowance(MARKET.usdc),
+    balance(MARKET.weth), balance(MARKET.usdc), balance(MARKET.aWeth), balance(MARKET.aUsdc), balance(MARKET.debtUsdc),
+    allowance(MARKET.weth), allowance(MARKET.usdc),
   ]);
-  return { health: account[5], totalDebt: account[1], wethBalance, usdcBalance, supply, debt, wethAllowance, usdcAllowance };
+  return { health: account[5], totalDebt: account[1], wethBalance, usdcBalance, supply, usdcSupply, debt, wethAllowance, usdcAllowance };
+}
+
+type Loan = Awaited<ReturnType<typeof readLoan>>;
+
+function actionLimit(choice: AaveSepoliaAction, data: Loan) {
+  switch (choice) {
+    case "supply": return data.wethBalance;
+    case "supplyUsdc": return data.usdcBalance;
+    case "withdraw": return data.supply;
+    case "withdrawUsdc": return data.usdcSupply;
+    case "repay": return data.debt < data.usdcBalance ? data.debt : data.usdcBalance;
+    case "repaySupplied": return data.debt < data.usdcSupply ? data.debt : data.usdcSupply;
+    case "borrow": return null;
+  }
+}
+
+function requiresApproval(choice: AaveSepoliaAction, data: Loan, amount: bigint) {
+  if (choice === "supply") return data.wethAllowance < amount;
+  return (choice === "supplyUsdc" || choice === "repay") && data.usdcAllowance < amount;
+}
+
+function observedRepayment(logs: Awaited<ReturnType<BaseSepoliaReadClient["getTransactionReceipt"]>>["logs"], owner: Address, submitted: Pending) {
+  for (const log of logs) {
+    if (log.address.toLowerCase() !== MARKET.pool.toLowerCase()) continue;
+    try {
+      const { args } = decodeEventLog({ abi: AAVE_POOL_ABI, eventName: "Repay", data: log.data, topics: log.topics });
+      if (args.reserve.toLowerCase() === MARKET.usdc.toLowerCase() && args.user.toLowerCase() === owner.toLowerCase()
+        && args.repayer.toLowerCase() === owner.toLowerCase() && args.useATokens === (submitted.action === "repaySupplied")
+        && args.amount > BigInt(0) && args.amount <= submitted.amount) return args.amount;
+    } catch { continue; }
+  }
+  return null;
 }
 
 function loanAtoms(value: string, decimals: number) {
@@ -67,7 +103,7 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
   const [choice, setChoice] = useState<AaveSepoliaAction>("repay");
   const [input, setInput] = useState("");
   const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -80,9 +116,8 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
   const usesWeth = choice === "supply" || choice === "withdraw";
   const decimals = usesWeth ? 18 : 6;
   const atoms = loanAtoms(input, decimals);
-  const balanceLimit = data ? choice === "supply" ? data.wethBalance : choice === "withdraw" ? data.supply
-    : choice === "repay" ? (data.debt < data.usdcBalance ? data.debt : data.usdcBalance) : null : BigInt(0);
-  const needsApproval = data !== undefined && (choice === "supply" ? data.wethAllowance < atoms : choice === "repay" && data.usdcAllowance < atoms);
+  const balanceLimit = data ? actionLimit(choice, data) : BigInt(0);
+  const needsApproval = data !== undefined && requiresApproval(choice, data, atoms);
   const valid = atoms > BigInt(0) && (balanceLimit === null || atoms <= balanceLimit) && data !== undefined && !loan.isError;
 
   async function refreshAfter(blockNumber: bigint) {
@@ -93,6 +128,28 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
     return snapshot;
   }
 
+  async function finish(submitted: Pending) {
+    if (!client) throw new Error("Base Sepolia balance reads are unavailable.");
+    const identity = await wallet.waitForReceiptIdentity("base", submitted.hash);
+    setPending(null);
+    if (!identity.success) throw new Error("Base Sepolia rejected the transaction.");
+    const hash = identity.transactionHash as Hex;
+    setConfirmed(hash);
+    if (!submitted.approved) setInput("");
+    const mined = await client.getTransactionReceipt({ hash }).catch(() => null);
+    const next = mined ? await refreshAfter(mined.blockNumber).catch(() => null) : null;
+    if (submitted.approved) {
+      setMessage(next ? "Allowance confirmed. Review and submit the lending action." : "Allowance transaction confirmed. Refresh your balances before continuing.");
+    } else if (submitted.action === "repay" || submitted.action === "repaySupplied") {
+      const repaid = mined ? observedRepayment(mined.logs, owner, submitted) : null;
+      const source = submitted.action === "repaySupplied" ? " from supplied USDC" : "";
+      setMessage(repaid === null ? "Transaction confirmed. A matching Aave repayment could not be reconciled."
+        : `Repaid ${shown(repaid, 6)} test USDC${source}. ${next ? `Variable debt is now ${shown(next.debt, 6)} test USDC.` : "The updated balance is unavailable."}`);
+    } else {
+      setMessage(next ? `${ACTIONS[submitted.action]} confirmed. Balances refreshed.` : "Transaction confirmed. The refreshed balance is unavailable.");
+    }
+  }
+
   async function submit() {
     if (!client || !valid || lock.current || pending !== null || !wallet.onChain("base")) return;
     lock.current = true;
@@ -100,52 +157,41 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
     setMessage(null);
     try {
       const fresh = await readLoan(client, owner);
-      const approval = choice === "supply" ? fresh.wethAllowance < atoms : choice === "repay" && fresh.usdcAllowance < atoms;
+      const approval = requiresApproval(choice, fresh, atoms);
       if (approval !== needsApproval) { await loan.refetch(); throw new Error("The allowance changed. Review the refreshed action."); }
-      if ((choice === "supply" && atoms > fresh.wethBalance) || (choice === "withdraw" && atoms > fresh.supply)
-        || (choice === "repay" && (atoms > fresh.usdcBalance || atoms > fresh.debt))) throw new Error("The balance or debt changed. Refresh before signing.");
+      const limit = actionLimit(choice, fresh);
+      if (limit !== null && atoms > limit) { await loan.refetch(); throw new Error("The balance or debt changed. Refresh before signing."); }
       const tx = aaveSepoliaLoanTransaction(choice, owner, atoms, approval);
-      await client.call({ account: owner, to: tx.to, data: tx.data });
+      const preview = await client.call({ account: owner, to: tx.to, data: tx.data });
+      if (!approval && choice === "repaySupplied" && (!preview.data || decodeFunctionResult({ abi: AAVE_POOL_ABI,
+        functionName: "repayWithATokens", data: preview.data }) !== atoms)) throw new Error("Aave cannot repay the full reviewed amount. Refresh and choose a smaller amount.");
       if (!active.current) return;
       const liveWallet = getConnection(config);
       if (liveWallet.address?.toLowerCase() !== owner.toLowerCase() || liveWallet.chainId !== MARKET.chainId) {
         throw new Error("The wallet or network changed. Review the selected account.");
       }
-      const hash = await wallet.sendTransaction("base", tx);
-      setPending(hash);
-      const receipt = await wallet.waitForReceiptIdentity("base", hash);
-      setPending(null);
-      if (!receipt.success) throw new Error("Base Sepolia rejected the transaction.");
-      setConfirmed(receipt.transactionHash);
-      const next = await client.getTransactionReceipt({ hash: receipt.transactionHash as `0x${string}` })
-        .then((mined) => refreshAfter(mined.blockNumber)).catch(() => null);
-      if (!next) { setMessage("Transaction confirmed. The refreshed balance is unavailable."); return; }
-      setMessage(approval ? "Allowance confirmed. Review and submit the lending action."
-        : choice === "repay" ? `Repayment confirmed. Variable debt is now ${shown(next.debt, 6)} test USDC.`
-          : `${ACTIONS[choice]} confirmed. Balances refreshed.`);
-      if (!approval) setInput("");
+      const hash = await wallet.sendTransaction("base", tx) as Hex;
+      const submitted = { hash, action: choice, approved: approval, amount: atoms };
+      setPending(submitted);
+      await finish(submitted);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to complete this testnet action."); }
     finally { lock.current = false; setBusy(false); }
   }
 
   async function reconcile() {
-    if (!client || pending === null || busy) return;
+    if (!client || pending === null || lock.current) return;
+    lock.current = true;
     setBusy(true);
     try {
-      const receipt = await wallet.waitForReceiptIdentity("base", pending);
-      setPending(null);
-      if (!receipt.success) { setMessage("The transaction failed on Base Sepolia."); return; }
-      setConfirmed(receipt.transactionHash);
-      const refreshed = await client.getTransactionReceipt({ hash: receipt.transactionHash as `0x${string}` })
-        .then((mined) => refreshAfter(mined.blockNumber)).catch(() => null);
-      setMessage(refreshed ? "Transaction confirmed and balances refreshed." : "Transaction confirmed. The refreshed balance is unavailable.");
-    } catch { setMessage("Still waiting for confirmation. Check the transaction before retrying."); }
-    finally { setBusy(false); }
+      await finish(pending);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Confirmation unavailable. Check the transaction before retrying."); }
+    finally { lock.current = false; setBusy(false); }
   }
 
   return <>
     <dl className={styles.stats}><div><dt>Wallet WETH</dt><dd>{shown(data?.wethBalance, 18)}</dd></div>
       <div><dt>Wallet test USDC</dt><dd>{shown(data?.usdcBalance, 6)}</dd></div><div><dt>Supplied WETH</dt><dd>{shown(data?.supply, 18)}</dd></div>
+      <div><dt>Supplied test USDC</dt><dd>{shown(data?.usdcSupply, 6)}</dd></div>
       <div><dt>Variable debt (test USDC)</dt><dd>{shown(data?.debt, 6)}</dd></div>
       <div><dt>Health factor</dt><dd>{data?.totalDebt === BigInt(0) ? "No debt" : shown(data?.health, 18)}</dd></div></dl>
     {loan.isError ? <p className={styles.notice}>Aave pool or reserve data couldn&apos;t be verified.</p> : null}
@@ -158,8 +204,9 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
         : <button type="button" disabled={busy} onClick={() => void wallet.switchNetwork("base")}>Switch to Base Sepolia</button>}
       {pending ? <button type="button" disabled={busy} onClick={() => void reconcile()}>Check confirmation</button> : null}
     </div>
+    {choice === "repaySupplied" ? <p className={styles.caption}>Aave reduces your supplied USDC and variable USDC debt in one transaction. Your wallet USDC and WETH positions are unchanged by this call.</p> : null}
     {message ? <p className={styles.notice} role="status">{message}</p> : null}
-    {pending ? <a className={styles.eventLink} href={`https://sepolia.basescan.org/tx/${pending}`} target="_blank" rel="noreferrer">View pending transaction</a> : null}
+    {pending ? <a className={styles.eventLink} href={`https://sepolia.basescan.org/tx/${pending.hash}`} target="_blank" rel="noreferrer">View pending transaction</a> : null}
     {pending === null && confirmed ? <a className={styles.eventLink} href={`https://sepolia.basescan.org/tx/${confirmed}`} target="_blank" rel="noreferrer">View confirmed transaction</a> : null}
     <p className={styles.caption}>Supply Base Sepolia WETH and use the Aave test-USDC reserve. The pool enforces its own borrowing, collateral, and liquidation rules.</p>
     <AaveLoanTransition client={client} owner={owner} position={loan.isError ? undefined : data} refresh={refreshAfter} />
