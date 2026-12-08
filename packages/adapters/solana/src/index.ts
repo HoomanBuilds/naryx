@@ -44,6 +44,7 @@ export * from './venue-materializers.js';
 export * from './netting-residual.js';
 export * from './risk-domain.js';
 export * from './predict-devnet.js';
+export * from './standalone-test-perp.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 const EXECUTION_DIGEST_DOMAIN = 'NARYX/conformance-execution/v1';

@@ -4,6 +4,7 @@ import bs58 from "bs58";
 import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
 import type { EventBookHistory } from './event-book-history.js';
 import { loadPredictDevnetWorkspace, parsePredictLiquidity, parsePredictOrder, parsePredictRead } from './predict-devnet-workspace.js';
+import { loadStandalonePerpWorkspace, parseStandalonePerpOrder } from './standalone-perp-workspace.js';
 import {
   compareProtocolIds,
   admitPrivateRfqEnvelope,
@@ -523,6 +524,15 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   const { windowMs, maxRequests } = options.rateLimit;
   const clockMs = options.clockMs ?? Date.now;
   const workspace = createMarketWorkspace(clockMs, options.eventBookHistory);
+  let standalone: ReturnType<typeof loadStandalonePerpWorkspace> | undefined;
+  function standalonePerpRuntime() {
+    if (standalone === undefined) {
+      try { standalone = loadStandalonePerpWorkspace(process.env); }
+      catch { throw new RequestError(503, 'TEST_PERP_CONFIGURATION', 'The reviewed test perpetual release could not be loaded.'); }
+    }
+    if (standalone === null) throw new RequestError(503, 'TEST_PERP_UNCONFIGURED', 'The Solana Devnet RPC is not configured.');
+    return standalone;
+  }
   let predict: ReturnType<typeof loadPredictDevnetWorkspace> | undefined;
   function predictRuntime() {
     if (predict === undefined) {
@@ -943,6 +953,28 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   function readRoutes(url: URL): unknown {
     const path = url.pathname;
     let match: RegExpExecArray | null;
+    if (path === '/v1/workspace/native-perp') {
+      onlyParams(url, ['owner']);
+      const owner = url.searchParams.get('owner');
+      if (owner !== null && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)) throw new RequestError(400, 'INVALID_REQUEST', 'A valid Devnet wallet is required.');
+      return standalonePerpRuntime().view(owner).catch(() => {
+        throw new RequestError(503, 'TEST_PERP_UNAVAILABLE', 'The Solana Devnet market or position could not be verified.');
+      });
+    }
+    if (path === '/v1/workspace/native-perp/status') {
+      onlyParams(url, ['owner', 'signature', 'blockHeight', 'intent']);
+      const owner = url.searchParams.get('owner') ?? '';
+      const signature = url.searchParams.get('signature') ?? '';
+      const blockHeight = Number(url.searchParams.get('blockHeight'));
+      const intent = url.searchParams.get('intent');
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner) || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)
+        || !Number.isSafeInteger(blockHeight) || blockHeight <= 0 || (intent !== null && !/^[0-9a-f]{64}$/.test(intent))) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Confirmation requires a Devnet wallet, signature and block-height bound.');
+      }
+      return standalonePerpRuntime().status(owner, signature, blockHeight, intent).catch(() => {
+        throw new RequestError(503, 'TEST_PERP_UNAVAILABLE', 'The Devnet transaction evidence could not be verified.');
+      });
+    }
     if (path === '/v1/workspace/predict/markets') {
       onlyParams(url, []);
       return predictRuntime().list().then((markets) => ({ markets })).catch(() => {
@@ -1959,6 +1991,17 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   async function computeRoutes(request: IncomingMessage, url: URL): Promise<unknown> {
     onlyParams(url, []);
     const path = url.pathname;
+    if (path === '/v1/workspace/native-perp/prepare') {
+      const body = await readProtocolBody(request);
+      let input: ReturnType<typeof parseStandalonePerpOrder>;
+      try { input = parseStandalonePerpOrder(body); }
+      catch { throw new RequestError(400, 'INVALID_REQUEST', 'Choose a Devnet wallet, action and exact amount.'); }
+      return standalonePerpRuntime().prepare(input).catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : '';
+        const safe = /^(Choose an exact SOL lot|This position belongs|Insufficient wallet test USDC|Close the current position|The order exceeds|Withdraw from a flat position|Test collateral faucet unavailable|Devnet simulation refused)/.test(reason);
+        throw new RequestError(409, 'TEST_PERP_PREPARATION_UNAVAILABLE', safe ? reason : 'The Devnet action could not be prepared.');
+      });
+    }
     if (path === '/v1/workspace/predict/prepare') {
       const body = await readProtocolBody(request);
       let input: ReturnType<typeof parsePredictOrder>;

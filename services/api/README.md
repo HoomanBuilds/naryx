@@ -194,6 +194,10 @@ is restricted to the pool's dedicated test cohort and a wallet signature binding
 Operator epoch preparation, execution and close are not public browser endpoints. Funding is a
 separate action; enabling these routes neither deposits funds nor makes an empty pool liquid.
 
+## Standalone SOL perpetual
+
+The Perpetuals tab in Markets includes the reviewed Naryx SOL test market listed in the Solana Devnet release. The API uses `NARYX_SOLANA_DEVNET_RPC_URL` to check the genesis, executable identity, market, vaults, collateral mint and oracle. A wallet can claim test USDC, deposit collateral, submit bounded long or short trades, close reduce-only and withdraw. The deployed venue enforces the price limit, maximum fee and slot deadline. The terminal reports the confirmed onchain receipt and final position. The API excludes accounts with an open cash-and-carry package or a delegated position from this ticket.
+
 ## PREDICT Devnet outcome trading
 
 The terminal reads Jupiter for public prediction market context. Events and Portfolio also link to PREDICT for wallet-signed buys, sells, and claims on Solana Devnet. The PREDICT route verifies the Devnet genesis, the reviewed program deployment, and the exact market, authority, mock-USDC mint, and close time before preparing an unsigned transaction. The service needs only a read and simulation RPC connection.

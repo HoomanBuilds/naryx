@@ -19,6 +19,7 @@ import { StrategyGraphStudio } from "./strategy-graph-studio";
 import { NativeCashMarkets } from "./native-cash-markets";
 import { EquityCatalogue } from "./equity-catalogue";
 import { PerpExplorer } from "./perp-explorer";
+import { StandalonePerpTicket } from "./standalone-perp-ticket";
 import { BaseSepoliaSpot } from "./base-sepolia-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
@@ -109,7 +110,7 @@ export function MarketsView() {
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <BaseSepoliaSpot /> : null}
-    {view === "perps" ? <PerpExplorer baseUrl={publicApiBaseUrl} /> : null}
+    {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer baseUrl={publicApiBaseUrl} /></> : null}
     {view === "options" ? <OptionMarketBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
   </main>;
