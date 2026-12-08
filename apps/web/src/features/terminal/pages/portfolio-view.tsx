@@ -21,6 +21,7 @@ import { HyperliquidTestPool } from "./hyperliquid-test-pool";
 import { StrategyPositionsTable, useStrategyPositions } from "./strategy-positions";
 import { PortfolioScenarioLab } from "./portfolio-scenario-lab";
 import { PortfolioEvents } from "./portfolio-event-context";
+import { PredictPositions } from "./predict-devnet-trading";
 import { AaveTestnetCredit } from "./aave-testnet-credit";
 import { StrategyEntryManager, StrategyLifecycleManager } from "./strategy-lifecycle-manager";
 import { StrategyNovation } from "./strategy-novation";
@@ -519,6 +520,7 @@ export function PortfolioView() {
       </section>
 
       <PortfolioEvents rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
+      <PredictPositions baseUrl={publicApiBaseUrl} />
       <AaveTestnetCredit />
       <PortfolioScenarioLab rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
 

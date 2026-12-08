@@ -186,10 +186,12 @@ export function EventsView() {
   const initialEvent = /^[A-Za-z0-9_:-]{1,128}$/.test(rawEvent) ? rawEvent : null;
   const rawPerp = params.get("perp") ?? "";
   const perpSymbol = /^[A-Za-z0-9_.:-]{1,32}$/.test(rawPerp) ? rawPerp : initialSymbol;
-  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${perpSymbol ?? "all"}`} baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} perpSymbol={perpSymbol} />;
+  const rawPredict = params.get("predict") ?? "";
+  const initialMarket = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(rawPredict) ? rawPredict : null;
+  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}`} baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} perpSymbol={perpSymbol} initialMarket={initialMarket} />;
 }
 
-function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol }: { baseUrl: string | null; initialSymbol: string | null; initialEvent: string | null; perpSymbol: string | null }) {
+function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol, initialMarket }: { baseUrl: string | null; initialSymbol: string | null; initialEvent: string | null; perpSymbol: string | null; initialMarket: string | null }) {
   const [category, setCategory] = useState<Category>("all");
   const [input, setInput] = useState(initialSymbol ?? "");
   const [query, setQuery] = useState(initialSymbol ?? "");
@@ -233,7 +235,7 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol }: {
           <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
           {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} /> : <p className={styles.notice}>Select a listed event to see the details.</p>}
           {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
-          <PredictDevnetTrading key={item?.id ?? "all"} baseUrl={baseUrl} referenceEventId={item?.id ?? null} />
+          <PredictDevnetTrading key={initialMarket ?? item?.id ?? "all"} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null} initialMarket={initialMarket} />
         </div>
       </div>
     </main>

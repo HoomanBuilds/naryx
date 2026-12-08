@@ -73,28 +73,49 @@ export function createPredictDevnetAdapter(options: {
     return { mints, addresses };
   }
 
+  let catalogue: { until: number; markets: Promise<PromiseSettledResult<Awaited<ReturnType<typeof readMarket>>>[]> } | undefined;
+  function readMarkets() {
+    if (!catalogue || Date.now() >= catalogue.until) {
+      catalogue = { until: Date.now() + 15_000, markets: Promise.allSettled(options.markets.map((row) => readMarket(row.address))) };
+    }
+    return catalogue.markets;
+  }
+
+  const outcome = (market: Awaited<ReturnType<typeof readMarket>>['market']) =>
+    !market.resolved ? null : market.winningSide === 1 ? 'yes' : market.winningSide === 2 ? 'no' : 'unknown';
+
+  async function balances(addresses: PublicKey[]) {
+    if (addresses.length === 0) return [];
+    return (await connection.getMultipleAccountsInfo(addresses)).map((account, index) =>
+      account ? unpackAccount(addresses[index]!, account).amount : 0n);
+  }
+
   return {
     async list() {
       await qualify();
-      const rows = await Promise.allSettled(options.markets.map(async (approved) => {
-        const { market } = await readMarket(approved.address);
-        return { ...approved, outcome: !market.resolved ? null : market.winningSide === 1 ? 'yes' : market.winningSide === 2 ? 'no' : 'unknown' };
-      }));
-      return rows.flatMap((row) => row.status === 'fulfilled' ? [row.value] : []);
+      return (await readMarkets()).flatMap((row) => row.status === 'fulfilled'
+        ? [{ ...row.value.approval, outcome: outcome(row.value.market) }] : []);
     },
     async position(address: string, ownerAddress: string) {
       await qualify();
       const owner = new PublicKey(ownerAddress);
       const { market } = await readMarket(address);
       const { addresses } = userAccounts(owner, market);
-      const accounts = await connection.getMultipleAccountsInfo(addresses);
-      const balance = (index: number) => {
-        const account = accounts[index];
-        const key = addresses[index];
-        return account && key ? unpackAccount(key, account).amount.toString() : '0';
-      };
-      return { collateralMicros: balance(0), yesMicros: balance(1), noMicros: balance(2),
-        outcome: !market.resolved ? null : market.winningSide === 1 ? 'yes' : market.winningSide === 2 ? 'no' : 'unknown' };
+      const [cash, yes, no] = await balances(addresses);
+      return { collateralMicros: cash!.toString(), yesMicros: yes!.toString(), noMicros: no!.toString(), outcome: outcome(market) };
+    },
+    async positions(ownerAddress: string) {
+      await qualify();
+      const owner = new PublicKey(ownerAddress);
+      const results = await readMarkets();
+      const found = results.flatMap((row) => row.status === 'fulfilled' ? [row.value] : []);
+      const amounts = await balances(found.flatMap(({ market }) => userAccounts(owner, market).addresses.slice(1)));
+      const positions = found.flatMap(({ approval, market }, index) => {
+        const yes = amounts[index * 2]!;
+        const no = amounts[index * 2 + 1]!;
+        return yes === 0n && no === 0n ? [] : [{ ...approval, yesMicros: yes.toString(), noMicros: no.toString(), outcome: outcome(market) }];
+      });
+      return { positions, unavailableMarkets: results.length - found.length };
     },
     async prepare(input: { market: string; owner: string; action: PredictDevnetAction; amount: bigint; minOutput: bigint | null }) {
       await qualify(true);

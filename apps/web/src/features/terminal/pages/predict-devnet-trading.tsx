@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSolanaWallet } from "@/features/wallet/solana-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
@@ -150,20 +151,22 @@ function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; mark
   </div>;
 }
 
-export function PredictDevnetTrading({ baseUrl, referenceEventId }: { baseUrl: string | null; referenceEventId: string | null }) {
+export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket }: { baseUrl: string | null; referenceEventId: string | null; initialMarket: string | null }) {
   const markets = useMarketWorkspace<{ markets: Market[] }>(baseUrl, "/v1/workspace/predict/markets", 45_000);
   const wallet = useSolanaWallet();
   const modal = useWalletModal();
-  const [selected, select] = useState<string | null>(null);
+  const [selected, select] = useState(initialMarket);
   const available = markets.data?.markets ?? [];
   const linked = referenceEventId === null ? undefined : available.find((entry) => entry.referenceEventId === referenceEventId);
-  const market = available.find((entry) => entry.address === selected) ?? linked ?? available[0];
+  const market = selected ? available.find((entry) => entry.address === selected) : linked ?? available[0];
   const owner = wallet.selectedAccount?.address;
 
   return <section className={styles.panel} id="predict-devnet" aria-labelledby="predict-devnet-title">
     <div className={styles.panelHead}><h2 id="predict-devnet-title">Trade on PREDICT</h2><span>Solana Devnet / Mock USDC</span></div>
     {markets.loading ? <p className={styles.notice}>Reading qualified Devnet markets</p> : null}
-    {markets.error || (markets.data && !market) ? <p className={styles.notice}>Qualified PREDICT markets are unavailable.</p> : null}
+    {markets.error || (markets.data && !market) ? <p className={styles.notice}>{selected
+      ? "The requested Devnet market is unavailable." : "Qualified PREDICT markets are unavailable."}</p> : null}
+    {!market && selected && available.length ? <div className={styles.actionRow}><button type="button" onClick={() => select(null)}>Choose another market</button></div> : null}
     {market && !markets.error ? <>
       {referenceEventId !== null ? <p className={styles.notice}>{market.referenceEventId === referenceEventId
         ? "This Devnet market is linked to the selected event. Review its own settlement rule before signing."
@@ -181,5 +184,29 @@ export function PredictDevnetTrading({ baseUrl, referenceEventId }: { baseUrl: s
       {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("solana")}>Connect Solana wallet</button></div>
         : baseUrl ? <PredictMarketTicket baseUrl={baseUrl} market={market} owner={owner} key={`${market.address}:${owner}`} /> : null}
     </> : null}
+  </section>;
+}
+
+export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
+  const owner = useSolanaWallet().selectedAccount?.address ?? null;
+  const modal = useWalletModal();
+  const path = owner ? `/v1/workspace/predict/positions?${new URLSearchParams({ owner })}` : null;
+  const { data, error, loading } = useMarketWorkspace<{ positions: (Market & Omit<Position, "collateralMicros">)[]; unavailableMarkets: number }>(baseUrl, path, 25_000);
+  return <section className={styles.panel} aria-labelledby="prediction-holdings">
+    <div className={styles.panelHead}><h2 id="prediction-holdings">Prediction positions</h2><Link href="/events#predict-devnet">Browse Devnet markets</Link></div>
+    {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("solana")}>Connect Solana wallet</button></div> : null}
+    {owner && (error || data?.unavailableMarkets) ? <p className={styles.notice}>Some PREDICT positions could not be read.</p> : null}
+    {owner && loading ? <p className={styles.notice}>Reading your Devnet outcome tokens.</p> : null}
+    {owner && data && !data.positions.length && !data.unavailableMarkets ? <p className={styles.caption}>No outcome tokens in the approved markets.</p> : null}
+    {owner ? data?.positions.map((row) => {
+      const claimable = row.outcome === "yes" ? /^[1-9]\d*$/.test(row.yesMicros) : row.outcome === "no" && /^[1-9]\d*$/.test(row.noMicros);
+      const open = row.outcome === null && Date.now() < row.closeAtMs;
+      const link = new URLSearchParams({ predict: row.address, ...(row.referenceEventId ? { event: row.referenceEventId } : {}) });
+      return <div key={row.address} className={styles.exposureRow}>
+        <strong>{row.title}</strong><span>YES {amount(row.yesMicros)} / NO {amount(row.noMicros)}</span>
+        <span>{row.outcome ? `Resolved ${row.outcome.toUpperCase()}` : open ? "Trading open" : "Awaiting resolution"}</span>
+        <Link href={`/events?${link}#predict-devnet`}>{claimable ? "Open claim" : open ? "Manage position" : "Review market"}</Link>
+      </div>;
+    }) : null}
   </section>;
 }

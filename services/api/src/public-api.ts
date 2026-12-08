@@ -947,6 +947,14 @@ export function createPublicApiHandler(options: PublicApiOptions) {
         throw new RequestError(503, 'PREDICT_UNAVAILABLE', 'PREDICT Devnet could not verify the reviewed markets.');
       });
     }
+    if (path === '/v1/workspace/predict/positions') {
+      onlyParams(url, ['owner']);
+      const owner = url.searchParams.get('owner') ?? '';
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(owner)) throw new RequestError(400, 'INVALID_REQUEST', 'A valid Devnet wallet is required.');
+      return predictRuntime().positions(owner).catch(() => {
+        throw new RequestError(503, 'PREDICT_UNAVAILABLE', 'PREDICT Devnet positions are unavailable.');
+      });
+    }
     if (path === '/v1/workspace/predict/position' || path === '/v1/workspace/predict/status') {
       onlyParams(url, path.endsWith('/position') ? ['market', 'owner'] : ['market', 'owner', 'signature', 'lastValidBlockHeight']);
       let input: ReturnType<typeof parsePredictRead>;
