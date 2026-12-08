@@ -981,6 +981,12 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       if (query.length > 100) throw new RequestError(400, 'INVALID_REQUEST', 'Event search is limited to 100 characters.');
       return workspace.events(category, query);
     }
+    if ((match = /^\/v1\/workspace\/events\/([A-Za-z0-9_:-]{1,128})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.eventById(match[1] as string).then((event) => ({ event })).catch(() => {
+        throw new RequestError(503, 'EVENT_UNAVAILABLE', 'The selected event is unavailable.');
+      });
+    }
     if (path === '/v1/workspace/equities') {
       onlyParams(url, []);
       return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });

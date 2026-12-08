@@ -115,7 +115,7 @@ function Ticket({ baseUrl, market, depth }: { baseUrl: string | null; market: Wo
   );
 }
 
-function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
+function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; eventId: string; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
   const { data, error } = useMarketWorkspace<MarketDetail>(baseUrl, `/v1/workspace/markets/${encodeURIComponent(item.id)}`, 18_000);
   const token = data?.historyToken;
   const history = useMarketWorkspace<WorkspaceFeed<WorkspaceOutcomeObservation>>(baseUrl, token ? `/v1/workspace/odds-history/${token}` : null, 120_000);
@@ -146,7 +146,7 @@ function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol, macro }: { baseU
             <summary>Resolution rules</summary>
             <p>{market.rules ?? "The provider has not published rules for this outcome."}</p>
           </details>
-          <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} />
+          <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} eventId={eventId} />
         </section>
         <section className={styles.panel}>
           <div className={styles.panelHead}><h2>Order book</h2>{depth ? <span>Observed {date(depth.observedAtMs)}</span> : null}</div>
@@ -169,9 +169,11 @@ function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol, macro }: { baseU
   );
 }
 
-function EventDetail({ baseUrl, event, perpSymbol, newsSymbol }: { baseUrl: string | null; event: WorkspaceEvent; perpSymbol: string | null; newsSymbol: string | null }) {
-  const [selectedId, select] = useState<string | null>(null);
-  const market = event.markets.find((entry) => entry.id === selectedId) ?? event.markets[0];
+function EventDetail({ baseUrl, event, perpSymbol, newsSymbol, initialOutcome }: { baseUrl: string | null; event: WorkspaceEvent; perpSymbol: string | null; newsSymbol: string | null; initialOutcome: string | null }) {
+  const [selectedId, select] = useState(initialOutcome);
+  const market = selectedId === null ? event.markets[0] : event.markets.find((entry) => entry.id === selectedId);
+  const series = event.source === "Bureau of Labor Statistics" ? event.title.startsWith("Consumer Price Index") ? "cpi"
+    : event.title.startsWith("Employment Situation") ? "employment" : undefined : undefined;
   return (
     <section className={styles.selected} aria-label="Selected event">
       <header className={styles.eventHeader}>
@@ -183,10 +185,10 @@ function EventDetail({ baseUrl, event, perpSymbol, newsSymbol }: { baseUrl: stri
         <label className={styles.marketSelect}>Outcome <select value={market.id} onChange={(e) => select(e.target.value)}>
           {event.markets.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
         </select></label>
-        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} perpSymbol={perpSymbol} newsSymbol={newsSymbol} macro={event.category === "economics"} />
-      </> : <>
+        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} eventId={event.id} perpSymbol={perpSymbol} newsSymbol={newsSymbol} macro={event.category === "economics"} />
+      </> : selectedId !== null ? <div className={styles.actionRow}><span>The requested outcome is unavailable.</span><button type="button" onClick={() => select(null)}>Browse outcomes</button></div> : <>
         <p className={styles.notice}>This is a scheduled release. The source provides its confirmed schedule and publication.</p>
-        {event.releaseAtMs !== null ? <EventAlertControls id={event.id} title={event.title} releaseAtMs={event.releaseAtMs} /> : null}
+        {event.releaseAtMs !== null ? <EventAlertControls id={event.id} title={event.title} releaseAtMs={event.releaseAtMs} eventId={event.id} {...(series ? { series } : {})} /> : null}
         {event.category === "economics" ? <OfficialPublications baseUrl={baseUrl} /> : null}
       </>}
     </section>
@@ -200,14 +202,16 @@ export function EventsView() {
   const initialSymbol = /^[A-Z0-9.-]{1,16}$/.test(rawSymbol) ? rawSymbol : null;
   const rawEvent = params.get("event") ?? "";
   const initialEvent = /^[A-Za-z0-9_:-]{1,128}$/.test(rawEvent) ? rawEvent : null;
+  const rawOutcome = params.get("outcome") ?? "";
+  const initialOutcome = /^[A-Za-z0-9_:-]{1,128}$/.test(rawOutcome) ? rawOutcome : null;
   const rawPerp = params.get("perp") ?? "";
   const perpSymbol = /^[A-Za-z0-9_.:-]{1,32}$/.test(rawPerp) ? rawPerp : initialSymbol;
   const rawPredict = params.get("predict") ?? "";
   const initialMarket = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(rawPredict) ? rawPredict : null;
-  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}`} baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} perpSymbol={perpSymbol} initialMarket={initialMarket} />;
+  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${initialOutcome ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}`} baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} initialOutcome={initialOutcome} perpSymbol={perpSymbol} initialMarket={initialMarket} />;
 }
 
-function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol, initialMarket }: { baseUrl: string | null; initialSymbol: string | null; initialEvent: string | null; perpSymbol: string | null; initialMarket: string | null }) {
+function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome, perpSymbol, initialMarket }: { baseUrl: string | null; initialSymbol: string | null; initialEvent: string | null; initialOutcome: string | null; perpSymbol: string | null; initialMarket: string | null }) {
   const [category, setCategory] = useState<Category>("all");
   const [input, setInput] = useState(initialSymbol ?? "");
   const [query, setQuery] = useState(initialSymbol ?? "");
@@ -219,7 +223,9 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol, ini
   const calendar = category === "all" || category === "economics" ? (data?.calendar?.entries ?? []).filter((entry) => (
     query === "" || entry.title.toLowerCase().includes(query.toLowerCase())
   )) : [];
-  const item = [...predictions, ...calendar].find((entry) => entry.id === selected) ?? predictions[0] ?? calendar[0];
+  const listed = [...predictions, ...calendar].find((entry) => entry.id === selected);
+  const lookup = useMarketWorkspace<{ event: WorkspaceEvent | null }>(baseUrl, selected !== null && !listed ? `/v1/workspace/events/${encodeURIComponent(selected)}` : null, 45_000);
+  const item = selected === null ? predictions[0] ?? calendar[0] : listed ?? lookup.data?.event ?? undefined;
   const [newsSymbol, setNewsSymbol] = useState(initialSymbol ?? "");
   const symbol = /^[A-Z0-9.-]{1,16}$/.test(newsSymbol) ? newsSymbol : null;
 
@@ -249,7 +255,8 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, perpSymbol, ini
         </nav>
         <div className={styles.detailMain}>
           <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
-          {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} /> : <p className={styles.notice}>Select a listed event to see the details.</p>}
+          {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} initialOutcome={item.id === initialEvent ? initialOutcome : null} />
+            : <p className={styles.notice}>{selected === null ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
           {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
           <PredictDevnetTrading key={initialMarket ?? item?.id ?? "all"} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null} initialMarket={initialMarket} />
         </div>

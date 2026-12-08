@@ -67,6 +67,7 @@ export interface WorkspaceHeadline {
   readonly url: string;
   readonly publishedAtMs: number | null;
   readonly source: string;
+  readonly releaseSeries?: 'cpi' | 'employment';
 }
 
 export interface WorkspacePerp {

@@ -26,9 +26,9 @@ const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGkZwyTDt1v';
 const BLS_CALENDAR = 'https://www.bls.gov/schedule/news_release/bls.ics';
 const OFFICIAL_NEWS = [
   { source: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
-  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/cpi.rss' },
-  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/empsit.rss' },
-];
+  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/cpi.rss', releaseSeries: 'cpi' },
+  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/empsit.rss', releaseSeries: 'employment' },
+] as const;
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
@@ -154,7 +154,8 @@ function officialNews(text: string, feed: typeof OFFICIAL_NEWS[number], now: num
       const link = new URL(field('link'), feed.url);
       if (!field('link') || link.hostname !== feedHost || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) continue;
       link.protocol = 'https:';
-      entries.push({ title, url: link.href, publishedAtMs, source: feed.source });
+      entries.push({ title, url: link.href, publishedAtMs, source: feed.source,
+        ...('releaseSeries' in feed ? { releaseSeries: feed.releaseSeries } : {}) });
     } catch { continue; }
     if (entries.length === 30) break;
   }
@@ -449,6 +450,13 @@ export function createMarketWorkspace(clock: () => number) {
         predictions: predictionFeed.status === 'fulfilled' ? predictionFeed.value : null,
         calendar: calendarFeed.status === 'fulfilled' ? calendarFeed.value : null,
       };
+    },
+    async eventById(id: string): Promise<WorkspaceEvent | null> {
+      if (id.startsWith('bls-')) return (await releases()).entries.find((entry) => entry.id === id) ?? null;
+      const response = await fetchRead(`${JUPITER}/events/${encodeURIComponent(id)}`, 30_000);
+      const payload = record(JSON.parse(response.body));
+      const entry = event(payload.data ?? payload);
+      return entry?.id === id ? entry : null;
     },
     async officialPublications() {
       const now = clock();
