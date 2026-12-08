@@ -82,10 +82,10 @@ export interface WorkspacePerp {
 export interface WorkspacePerpCandle {
   readonly startsAtMs: number;
   readonly closesAtMs: number;
-  readonly open: number;
-  readonly high: number;
-  readonly low: number;
-  readonly close: number;
+  readonly open: string;
+  readonly high: string;
+  readonly low: string;
+  readonly close: string;
   readonly source: string;
 }
 
@@ -94,8 +94,8 @@ export interface WorkspacePerpContext {
   readonly book: {
     readonly slot: number;
     readonly observedAtMs: number;
-    readonly bids: readonly (readonly [number, number])[];
-    readonly asks: readonly (readonly [number, number])[];
+    readonly bids: readonly (readonly [string, string])[];
+    readonly asks: readonly (readonly [string, string])[];
   } | null;
   readonly candles: WorkspaceFeed<WorkspacePerpCandle> | null;
 }
@@ -122,9 +122,9 @@ export interface WorkspaceFundingMarket {
   readonly maturityAtMs: number;
   readonly settlementSeconds: number | null;
   readonly nextSettlementAtMs: number | null;
-  readonly markApr: number | null;
-  readonly midApr: number | null;
-  readonly floatingApr: number | null;
+  readonly markApr: string | null;
+  readonly midApr: string | null;
+  readonly floatingApr: string | null;
 }
 
 export interface WorkspaceOption {
@@ -135,6 +135,7 @@ export interface WorkspaceOption {
   readonly strike: string;
   readonly expiresAtMs: number;
   readonly minimumAmount: string | null;
+  readonly active: boolean;
 }
 
 export interface WorkspaceOptionTicker {

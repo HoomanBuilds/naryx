@@ -7,7 +7,7 @@ import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 3 });
-const apr = (rate: number | null) => rate === null ? "Unavailable" : percent.format(rate);
+const apr = (rate: string | null) => rate === null ? "Unavailable" : percent.format(Number(rate));
 const date = (value: number | null) => value === null ? "Unpublished" : new Date(value).toLocaleString();
 
 export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {

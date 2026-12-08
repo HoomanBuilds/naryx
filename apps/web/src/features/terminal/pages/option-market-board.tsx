@@ -12,7 +12,7 @@ function priceAtoms(value: string | null | undefined) {
 }
 
 function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: WorkspaceOption }) {
-  const { data: book, loading, error } = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl, `/v1/workspace/options/${encodeURIComponent(option.id)}`, 20_000);
+  const { data: book, loading, error } = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl, option.active ? `/v1/workspace/options/${encodeURIComponent(option.id)}` : null, 20_000);
   const [scenario, setScenario] = useState(option.strike);
   const strike = priceAtoms(option.strike);
   const outcome = priceAtoms(scenario);
@@ -32,6 +32,7 @@ function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: Wo
       <div><dt>Vega</dt><dd>{book?.vega ?? "Unavailable"}</dd></div><div><dt>Theta</dt><dd>{book?.theta ?? "Unavailable"}</dd></div>
     </dl>
     {loading ? <p className={styles.caption}>Reading current bid and ask.</p> : null}
+    {!option.active ? <p className={styles.caption}>The venue has listed this contract. Trading has not opened.</p> : null}
     {error ? <p className={styles.notice}>The Derive ticker is unavailable or stale.</p> : null}
     {book ? <p className={styles.caption}>Derive snapshot from {new Date(book.observedAtMs).toLocaleString()}. Minimum size {option.minimumAmount ?? "unpublished"}.</p> : null}
     <div className={styles.predictControls}>
@@ -48,7 +49,7 @@ function OptionDetails({ baseUrl, option }: { baseUrl: string | null; option: Wo
 export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
   const [entry, setEntry] = useState("BTC");
   const [currency, setCurrency] = useState("BTC");
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
   const [side, setSide] = useState("all");
   const [instrument, select] = useState<string | null>(null);
   const query = new URLSearchParams({ currency, page: String(page) });
@@ -60,7 +61,7 @@ export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
     <div className={styles.panelHead}><h2 id="options-title">Options</h2><span>Derive / Reference data</span></div>
     <form className={styles.predictControls} onSubmit={(event) => {
       event.preventDefault();
-      if (/^[A-Z0-9]{0,16}$/.test(entry.trim())) { setCurrency(entry.trim()); setPage(0); select(null); }
+      if (/^[A-Z0-9]{0,16}$/.test(entry.trim())) { setCurrency(entry.trim()); setPage(1); select(null); }
     }}>
       <label className={styles.field}>Underlying <input value={entry} placeholder="Any underlying" maxLength={16} onChange={(event) => setEntry(event.target.value.toUpperCase())} /></label>
       <button type="submit">Search</button>
@@ -71,13 +72,13 @@ export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
         {markets.map((row) => <option key={row.id} value={row.id}>{row.id}</option>)}
       </select></label> : null}
     </form>
-    {loading ? <p className={styles.notice}>Reading active options.</p> : null}
+    {loading ? <p className={styles.notice}>Reading listed options.</p> : null}
     {error ? <p className={styles.notice}>The Derive option catalogue is unavailable or stale.</p> : null}
     {data && !option ? <p className={styles.notice}>No matching contracts on this page.</p> : null}
     {data && data.pages > 1 ? <div className={`${styles.actionRow} ${styles.predictControls}`}>
-      <button type="button" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Previous</button>
-      <span>Page {page + 1} of {data.pages}</span>
-      <button type="button" disabled={loading || page + 1 >= data.pages} onClick={() => setPage(page + 1)}>Next</button>
+      <button type="button" disabled={page === 1 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+      <span>Page {page} of {data.pages}</span>
+      <button type="button" disabled={loading || page >= data.pages} onClick={() => setPage(page + 1)}>Next</button>
     </div> : null}
     {option ? <OptionDetails key={option.id} baseUrl={baseUrl} option={option} /> : null}
   </section>;

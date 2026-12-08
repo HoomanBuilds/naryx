@@ -16,7 +16,7 @@ export function PhoenixBook({ book }: { book: WorkspacePerpContext["book"] }) {
     {(["bids", "asks"] as const).map((side) => <table key={side}>
       <caption>{side === "bids" ? "Bids" : "Asks"}</caption><thead><tr><th>Price</th><th>Size</th></tr></thead>
       <tbody>{book[side].length ? book[side].slice(0, FIXED_LEVELS).map(([price, size], index) => (
-        <tr key={`${price}:${index}`}><td>{number.format(price)}</td><td>{number.format(size)}</td></tr>
+        <tr key={`${price}:${index}`}><td>{number.format(Number(price))}</td><td>{number.format(Number(size))}</td></tr>
       )) : <tr><td colSpan={2}>Empty</td></tr>}</tbody>
     </table>)}
   </div>;

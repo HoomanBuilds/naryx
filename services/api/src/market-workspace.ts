@@ -22,7 +22,7 @@ type Category = typeof WORKSPACE_CATEGORIES[number];
 
 const JUPITER = 'https://api.jup.ag/prediction/v1';
 const JUPITER_API = 'https://api.jup.ag/';
-const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGkZwyTDt1v';
+const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const BLS_CALENDAR = 'https://www.bls.gov/schedule/news_release/bls.ics';
 const OFFICIAL_NEWS = [
   { source: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
@@ -30,6 +30,7 @@ const OFFICIAL_NEWS = [
   { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/empsit.rss', releaseSeries: 'employment' },
 ] as const;
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
+const XSTOCKS_CATALOGUE_PAGES = 24;
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
@@ -141,18 +142,21 @@ function rssText(value: string): string {
 }
 
 function officialNews(text: string, feed: typeof OFFICIAL_NEWS[number], now: number): WorkspaceHeadline[] {
-  if (text.length > 2_000_000 || !/<rss(?:\s|>)/i.test(text) || !/<channel(?:\s|>)/i.test(text)) throw new Error('Invalid official news feed');
+  const atom = /<feed(?:\s|>)/i.test(text);
+  if (text.length > 2_000_000 || (!atom && (!/<rss(?:\s|>)/i.test(text) || !/<channel(?:\s|>)/i.test(text)))) throw new Error('Invalid official news feed');
   const feedHost = new URL(feed.url).hostname;
   const entries: WorkspaceHeadline[] = [];
-  for (const match of text.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)) {
+  const markup = atom ? /<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi : /<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi;
+  for (const match of text.matchAll(markup)) {
     const item = match[1]!;
-    const field = (tag: 'title' | 'link' | 'pubDate') => rssText(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(item)?.[1] ?? '');
+    const field = (tag: 'title' | 'link' | 'pubDate' | 'published') => rssText(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(item)?.[1] ?? '');
     const title = field('title');
-    const publishedAtMs = time(field('pubDate'));
+    const publishedAtMs = time(field(atom ? 'published' : 'pubDate'));
+    const linkValue = atom ? rssText(/<link\s+[^>]*?href=(?:"([^"]+)"|'([^']+)')/i.exec(item)?.slice(1).find(Boolean) ?? '') : field('link');
     if (!title || title.length > 500 || publishedAtMs === null || publishedAtMs > now) continue;
     try {
-      const link = new URL(field('link'), feed.url);
-      if (!field('link') || link.hostname !== feedHost || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) continue;
+      const link = new URL(linkValue, feed.url);
+      if (!linkValue || link.hostname !== feedHost || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) continue;
       link.protocol = 'https:';
       entries.push({ title, url: link.href, publishedAtMs, source: feed.source,
         ...('releaseSeries' in feed ? { releaseSeries: feed.releaseSeries } : {}) });
@@ -214,7 +218,7 @@ function perp(value: unknown): WorkspacePerp | null {
   const earnings = array(metadata.earningsDatesV2).flatMap((value) => {
     const item = record(value);
     const date = string(item.date);
-    const session = item.time === 'amc' || item.time === 'bmo' ? item.time : null;
+    const session: WorkspacePerp['earnings'][number]['session'] = item.time === 'amc' || item.time === 'bmo' ? item.time : null;
     return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, session }] : [];
   });
   return { symbol, marketAccount, name: string(row.displayName) ?? string(metadata.name) ?? symbol,
@@ -234,7 +238,7 @@ function fundingMarket(value: unknown, now: number): WorkspaceFundingMarket | nu
   const maturityAtMs = time(immutable.maturity);
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || !address || !/^0x[a-fA-F0-9]{40}$/.test(address)
     || !name || !symbol || maturityAtMs === null || maturityAtMs <= now) return null;
-  const decimal = (rate: unknown) => typeof rate === 'number' && Number.isFinite(rate) ? rate : null;
+  const decimal = (rate: unknown) => typeof rate === 'number' && Number.isFinite(rate) ? String(rate) : decimalText(rate);
   const seconds = config.paymentPeriod;
   return { id, address, name, symbol, maturityAtMs, underlying: string(metadata.underlyingSymbol), fundingSource: string(metadata.fundingRateSymbol),
     spread: metadata.isSpreadMarket === true, settlementSeconds: typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null,
@@ -259,19 +263,19 @@ function option(value: unknown, now: number): WorkspaceOption | null {
   const strike = positiveDecimal(details.strike);
   const expiresAtMs = time(details.expiry);
   const type = string(details.option_type)?.toLowerCase();
-  if (row.is_active !== true || row.instrument_type !== 'option' || !id || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id) || !underlying || !quoteAsset
+  if (row.instrument_type !== 'option' || !id || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id) || !underlying || !quoteAsset
     || strike === null || expiresAtMs === null || expiresAtMs <= now) return null;
   const kind = type === 'p' || type === 'put' ? 'put' : type === 'c' || type === 'call' ? 'call' : null;
-  return kind === null ? null : { id, underlying, quoteAsset, kind, strike, expiresAtMs, minimumAmount: positiveDecimal(row.minimum_amount) };
+  return kind === null ? null : { id, underlying, quoteAsset, kind, strike, expiresAtMs, minimumAmount: positiveDecimal(row.minimum_amount), active: row.is_active === true };
 }
 
-function bookSide(value: unknown, descending: boolean): (readonly [number, number])[] {
+function bookSide(value: unknown, descending: boolean): (readonly [string, string])[] {
   return array(value).flatMap((row) => {
     if (!Array.isArray(row)) return [];
     const [price, size] = row;
     return typeof price === 'number' && price > 0 && Number.isFinite(price) && typeof size === 'number' && size > 0 && Number.isFinite(size)
       ? [[price, size] as const] : [];
-  }).sort((a, b) => descending ? b[0] - a[0] : a[0] - b[0]).slice(0, 12);
+  }).sort((a, b) => descending ? b[0] - a[0] : a[0] - b[0]).slice(0, 12).map(([price, size]) => [String(price), String(size)] as const);
 }
 
 function candle(value: unknown): WorkspacePerpCandle | null {
@@ -281,7 +285,8 @@ function candle(value: unknown): WorkspacePerpCandle | null {
     || typeof open !== 'number' || typeof high !== 'number' || typeof low !== 'number' || typeof close !== 'number'
     || ![open, high, low, close].every((entry) => Number.isFinite(entry) && entry > 0)
     || low > Math.min(open, close) || high < Math.max(open, close)) return null;
-  return { startsAtMs: time, closesAtMs: time + HOUR_MS, open, high, low, close, source: string(row.externalSource) ?? 'Phoenix' };
+  return { startsAtMs: time, closesAtMs: time + HOUR_MS, open: String(open), high: String(high), low: String(low), close: String(close),
+    source: string(row.externalSource) ?? 'Phoenix' };
 }
 
 export function createMarketWorkspace(clock: () => number) {
@@ -337,12 +342,32 @@ export function createMarketWorkspace(clock: () => number) {
     return { source: 'Phoenix', observedAtMs: data.observedAtMs, entries: payload.flatMap((row) => perp(row) ?? []) };
   }
 
-  async function equities(): Promise<WorkspaceFeed<WorkspaceEquity>> {
-    const data = await fetchRead(XSTOCKS, 60_000);
-    const payload: unknown = JSON.parse(data.body);
-    const rows = Array.isArray(payload) ? payload : record(payload).assets ?? record(payload).data;
-    if (!Array.isArray(rows)) throw new Error('Equity catalogue unavailable');
-    return { source: 'xStocks', observedAtMs: data.observedAtMs, entries: rows.flatMap((row) => equity(row) ?? []) };
+  async function equities(): Promise<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }> {
+    async function loadPage(page: number) {
+      const data = await fetchRead(page === 0 ? XSTOCKS : `${XSTOCKS}?page=${page}`, 300_000);
+      const payload = record(JSON.parse(data.body));
+      const paging = record(payload.page);
+      if (!Array.isArray(payload.nodes) || paging.currentPage !== page || typeof paging.hasNextPage !== 'boolean') {
+        throw new Error('Equity catalogue page unavailable');
+      }
+      return { assets: payload.nodes.flatMap((row) => equity(row) ?? []), more: paging.hasNextPage, observedAtMs: data.observedAtMs };
+    }
+
+    const first = await loadPage(0);
+    const assets = new Map(first.assets.map((asset) => [asset.symbol, asset]));
+    let observedAtMs = first.observedAtMs;
+    let complete = !first.more;
+    if (first.more) {
+      const rest = await Promise.allSettled(Array.from({ length: XSTOCKS_CATALOGUE_PAGES - 1 }, (_, i) => loadPage(i + 1)));
+      let missingPage = false;
+      for (const page of rest) {
+        if (page.status === 'rejected') { missingPage = true; continue; }
+        observedAtMs = Math.min(observedAtMs, page.value.observedAtMs);
+        for (const asset of page.value.assets) assets.set(asset.symbol, asset);
+        if (!page.value.more) { complete = !missingPage; break; }
+      }
+    }
+    return { source: 'xStocks', observedAtMs, entries: [...assets.values()], complete };
   }
 
   return {
@@ -358,16 +383,19 @@ export function createMarketWorkspace(clock: () => number) {
     async options(currency: string, page: number): Promise<WorkspaceFeed<WorkspaceOption> & { pages: number }> {
       const data = await fetchRead(`${DERIVE}get_all_instruments`, 90_000, JSON.stringify({ instrument_type: 'option', expired: false,
         currency: currency || null, page, page_size: 100 }));
-      const payload = record(JSON.parse(data.body));
+      const decoded = record(JSON.parse(data.body));
+      const payload = record(decoded.result ?? decoded);
       if (!Array.isArray(payload.instruments)) throw new Error('Derive instruments unavailable');
       const pages = record(payload.pagination).num_pages;
-      const entries = payload.instruments.flatMap((row) => option(row, clock()) ?? []);
+      const entries = payload.instruments.flatMap((row) => option(row, clock()) ?? []).sort((a, b) => Number(b.active) - Number(a.active)
+        || a.expiresAtMs - b.expiresAtMs || a.id.localeCompare(b.id));
       return { entries, pages: typeof pages === 'number' && Number.isSafeInteger(pages) && pages >= 0 ? pages : 1,
         source: 'Derive', observedAtMs: data.observedAtMs };
     },
     async optionTicker(instrument: string): Promise<WorkspaceOptionTicker> {
       const data = await fetchRead(`${DERIVE}get_ticker`, 10_000, JSON.stringify({ instrument_name: instrument }));
-      const row = record(JSON.parse(data.body));
+      const decoded = record(JSON.parse(data.body));
+      const row = record(decoded.result ?? decoded);
       const at = row.t;
       if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0 || at > clock() + 30_000) throw new Error('Derive ticker unavailable');
       const greeks = record(row.option_pricing);
@@ -400,9 +428,10 @@ export function createMarketWorkspace(clock: () => number) {
         complete: resumeToken === null, source: 'Pendle Boros', observedAtMs };
     },
     async equityQuote(symbol: string, side: 'buy' | 'sell', size: string): Promise<WorkspaceEquityQuote> {
-      const asset = (await equities()).entries.find((row) => row.symbol === symbol);
+      const detail = await fetchRead(`${XSTOCKS}/${encodeURIComponent(symbol)}`, 60_000);
+      const asset = equity(JSON.parse(detail.body));
       const mint = asset?.deployments.find((row) => row.network.toLowerCase() === 'solana')?.address;
-      if (!asset || asset.issuerHalted || !mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) throw new Error('No eligible Solana instrument');
+      if (!asset || asset.symbol !== symbol || asset.issuerHalted || !mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) throw new Error('No eligible Solana instrument');
       const data = await fetchRead(`${JUPITER_API}tokens/v2/search?${new URLSearchParams({ query: mint })}`, 300_000);
       const token = array(JSON.parse(data.body)).map(record).find((row) => row.id === mint);
       const decimals = token?.decimals;

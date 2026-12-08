@@ -19,7 +19,7 @@ export function EventOddsChart({ observations, candles = [], onReplay }: { obser
   const candleLimit = cursor === null || sample === undefined ? Infinity : sample.atMs;
   const visibleCandles = useMemo(() => Array.from(new Map(candles.filter((bar) => bar.closesAtMs <= candleLimit).map((bar) => {
     const time = Math.floor(bar.startsAtMs / 1_000) as UTCTimestamp;
-    return [time, { time, open: bar.open, high: bar.high, low: bar.low, close: bar.close }] as const;
+    return [time, { time, open: Number(bar.open), high: Number(bar.high), low: Number(bar.low), close: Number(bar.close) }] as const;
   })).values()), [candles, candleLimit]);
   const points = useMemo(() => Array.from(new Map(observations.slice(0, index + 1).map((item) => {
     const time = Math.floor(item.atMs / 1_000) as UTCTimestamp;

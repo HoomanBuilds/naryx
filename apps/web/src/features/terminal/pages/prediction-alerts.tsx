@@ -130,7 +130,7 @@ export function EventAlertWatch() {
             if (alert.releaseSeries) {
               const due = alert.dueAtMs;
               const publication = (await publications).find((item) => item.releaseSeries === alert.releaseSeries
-                && item.publishedAtMs !== null && item.publishedAtMs >= due && item.publishedAtMs <= due + 48 * 3_600_000);
+                && item.publishedAtMs !== null && item.publishedAtMs >= due - 15 * 60_000 && item.publishedAtMs <= due + 48 * 3_600_000);
               if (publication && !controller.signal.aborted && markFired(alert)) notify("info", `Published: ${publication.title}`, actionLink(alert));
             } else if (markFired(alert)) notify("info", `${alert.title} reached its scheduled release time.`, actionLink(alert));
             return;

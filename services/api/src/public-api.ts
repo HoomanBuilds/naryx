@@ -1006,8 +1006,8 @@ export function createPublicApiHandler(options: PublicApiOptions) {
     if (path === '/v1/workspace/options') {
       onlyParams(url, ['currency', 'page']);
       const currency = url.searchParams.get('currency') ?? '';
-      const page = url.searchParams.get('page') ?? '0';
-      if (!/^[A-Z0-9]{0,16}$/.test(currency) || !/^\d{1,4}$/.test(page)) throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market search.');
+      const page = url.searchParams.get('page') ?? '1';
+      if (!/^[A-Z0-9]{0,16}$/.test(currency) || !/^[1-9]\d{0,3}$/.test(page)) throw new RequestError(400, 'INVALID_REQUEST', 'Invalid options market search.');
       return workspace.options(currency, Number(page)).catch(() => { throw new RequestError(503, 'OPTIONS_UNAVAILABLE', 'Derive option markets are unavailable.'); });
     }
     if ((match = /^\/v1\/workspace\/options\/([A-Za-z0-9_.:-]{1,80})$/.exec(path)) !== null) {
