@@ -985,6 +985,10 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });
     }
+    if (path === '/v1/workspace/official-publications') {
+      onlyParams(url, []);
+      return workspace.officialPublications();
+    }
     if ((match = /^\/v1\/workspace\/equities\/([A-Za-z0-9.-]{1,32})\/quote$/.exec(path)) !== null) {
       onlyParams(url, ['side', 'size']);
       const side = url.searchParams.get('side');

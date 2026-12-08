@@ -62,6 +62,20 @@ function HeadlinePanel({ baseUrl, symbol, asOf = null }: { baseUrl: string | nul
   );
 }
 
+function OfficialPublications({ baseUrl, asOf = null }: { baseUrl: string | null; asOf?: number | null }) {
+  const { data, loading, error } = useMarketWorkspace<{ entries: WorkspaceHeadline[]; unavailableFeeds: number }>(baseUrl, "/v1/workspace/official-publications", 120_000);
+  const visible = (data?.entries ?? []).filter((entry) => entry.publishedAtMs !== null && (asOf === null || entry.publishedAtMs <= asOf)).slice(0, 8);
+  return <section className={styles.panel} aria-labelledby="macro-publications">
+    <div className={styles.panelHead}><h2 id="macro-publications">Official macro publications</h2>{asOf !== null ? <span>Published by {date(asOf)}</span> : null}</div>
+    {loading ? <p className={styles.notice}>Reading publication feeds</p> : null}
+    {error || data?.unavailableFeeds ? <p className={styles.notice}>Some official publication feeds are unavailable.</p> : null}
+    {data && !visible.length ? <p className={styles.caption}>No dated releases from these feeds in the selected view.</p> : null}
+    {visible.map((entry) => <a key={entry.url} className={styles.headline} href={entry.url} target="_blank" rel="noreferrer">
+      <strong>{entry.title}</strong><small>{entry.source} / {date(entry.publishedAtMs)}</small>
+    </a>)}
+  </section>;
+}
+
 function Ticket({ baseUrl, market, depth }: { baseUrl: string | null; market: WorkspaceOutcomeMarket; depth: WorkspaceOutcomeDepth | null }) {
   const [side, setSide] = useState<"yes" | "no">("yes");
   const [scenario, setScenario] = usePersistedSetting("events.ticket", "outcome", ["outcome", "protection"] as const);
@@ -101,7 +115,7 @@ function Ticket({ baseUrl, market, depth }: { baseUrl: string | null; market: Wo
   );
 }
 
-function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; perpSymbol: string | null; newsSymbol: string | null }) {
+function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
   const { data, error } = useMarketWorkspace<MarketDetail>(baseUrl, `/v1/workspace/markets/${encodeURIComponent(item.id)}`, 18_000);
   const token = data?.historyToken;
   const history = useMarketWorkspace<WorkspaceFeed<WorkspaceOutcomeObservation>>(baseUrl, token ? `/v1/workspace/odds-history/${token}` : null, 120_000);
@@ -148,6 +162,7 @@ function OutcomeDetail({ baseUrl, item, perpSymbol, newsSymbol }: { baseUrl: str
           </div> : <p className={styles.notice}>Order-book depth is unavailable.</p>}
         </section>
         <HeadlinePanel baseUrl={baseUrl} symbol={newsSymbol} asOf={replayAt} />
+        {macro ? <OfficialPublications baseUrl={baseUrl} asOf={replayAt} /> : null}
       </div>
       <Ticket baseUrl={baseUrl} market={market} depth={depth} />
     </div>
@@ -168,10 +183,11 @@ function EventDetail({ baseUrl, event, perpSymbol, newsSymbol }: { baseUrl: stri
         <label className={styles.marketSelect}>Outcome <select value={market.id} onChange={(e) => select(e.target.value)}>
           {event.markets.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
         </select></label>
-        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} perpSymbol={perpSymbol} newsSymbol={newsSymbol} />
+        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} perpSymbol={perpSymbol} newsSymbol={newsSymbol} macro={event.category === "economics"} />
       </> : <>
         <p className={styles.notice}>This is a scheduled release. The source provides its confirmed schedule and publication.</p>
         {event.releaseAtMs !== null ? <EventAlertControls id={event.id} title={event.title} releaseAtMs={event.releaseAtMs} /> : null}
+        {event.category === "economics" ? <OfficialPublications baseUrl={baseUrl} /> : null}
       </>}
     </section>
   );

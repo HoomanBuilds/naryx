@@ -21,6 +21,11 @@ const JUPITER = 'https://api.jup.ag/prediction/v1';
 const JUPITER_API = 'https://api.jup.ag/';
 const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGkZwyTDt1v';
 const BLS_CALENDAR = 'https://www.bls.gov/schedule/news_release/bls.ics';
+const OFFICIAL_NEWS = [
+  { source: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
+  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/cpi.rss' },
+  { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/empsit.rss' },
+];
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const HOUR_MS = 3_600_000;
@@ -119,6 +124,37 @@ function calendar(text: string, now: number): readonly WorkspaceEvent[] {
   }).sort((a, b) => a.releaseAtMs - b.releaseAtMs).slice(0, 35);
 }
 
+function rssText(value: string): string {
+  const text = value.trim().replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1');
+  const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+  return text.replace(/&(amp|quot|apos|lt|gt|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g, (original, entity: string) => {
+    if (!entity.startsWith('#')) return entities[entity] ?? original;
+    const code = entity[1] === 'x' ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : original;
+  });
+}
+
+function officialNews(text: string, feed: typeof OFFICIAL_NEWS[number], now: number): WorkspaceHeadline[] {
+  if (text.length > 2_000_000 || !/<rss(?:\s|>)/i.test(text) || !/<channel(?:\s|>)/i.test(text)) throw new Error('Invalid official news feed');
+  const feedHost = new URL(feed.url).hostname;
+  const entries: WorkspaceHeadline[] = [];
+  for (const match of text.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)) {
+    const item = match[1]!;
+    const field = (tag: 'title' | 'link' | 'pubDate') => rssText(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(item)?.[1] ?? '');
+    const title = field('title');
+    const publishedAtMs = time(field('pubDate'));
+    if (!title || title.length > 500 || publishedAtMs === null || publishedAtMs > now) continue;
+    try {
+      const link = new URL(field('link'), feed.url);
+      if (!field('link') || link.hostname !== feedHost || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) continue;
+      link.protocol = 'https:';
+      entries.push({ title, url: link.href, publishedAtMs, source: feed.source });
+    } catch { continue; }
+    if (entries.length === 30) break;
+  }
+  return entries;
+}
+
 function depthSide(value: unknown): WorkspaceDepthLevel[] {
   return array(value).flatMap((entry) => {
     if (!Array.isArray(entry)) return [];
@@ -189,7 +225,7 @@ export function createMarketWorkspace(clock: () => number) {
     const before = clock();
     const cached = cache.get(url);
     if (cached && cached.expiresAt > before) return cached.response;
-    const headers: Record<string, string> = { Accept: 'application/json, text/calendar' };
+    const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml' };
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
     const response = fetch(url, { headers, signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
@@ -291,6 +327,19 @@ export function createMarketWorkspace(clock: () => number) {
         predictions: predictionFeed.status === 'fulfilled' ? predictionFeed.value : null,
         calendar: calendarFeed.status === 'fulfilled' ? calendarFeed.value : null,
       };
+    },
+    async officialPublications() {
+      const now = clock();
+      const results = await Promise.allSettled(OFFICIAL_NEWS.map(async (feed) => {
+        const data = await fetchRead(feed.url, 300_000);
+        return officialNews(data.body, feed, now);
+      }));
+      const entries = new Map<string, WorkspaceHeadline>();
+      for (const result of results) {
+        if (result.status === 'fulfilled') for (const item of result.value) entries.set(item.url, item);
+      }
+      return { entries: [...entries.values()].sort((a, b) => (b.publishedAtMs ?? 0) - (a.publishedAtMs ?? 0)),
+        unavailableFeeds: results.filter((item) => item.status === 'rejected').length };
     },
     async market(id: string): Promise<{ market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null; historyToken: string | null }> {
       const safeId = encodeURIComponent(id);
