@@ -60,14 +60,14 @@ async function readRelease(client: BaseSepoliaReadClient, address: Address, owne
 }
 
 export function AaveLoanTransition({ client, owner, position, refresh }: {
-  client: BaseSepoliaReadClient | undefined; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
+  client: BaseSepoliaReadClient | undefined; owner: Address; position: Position | undefined; refresh: (blockNumber: bigint) => Promise<unknown>;
 }) {
   if (!deployment || !client) return <p className={styles.caption}>Combined repayment and withdrawal requires a qualified Base Sepolia release.</p>;
   return <TransitionForm client={client} address={deployment} owner={owner} position={position} refresh={refresh} />;
 }
 
 function TransitionForm({ client, address, owner, position, refresh }: {
-  client: BaseSepoliaReadClient; address: Address; owner: Address; position: Position | undefined; refresh: () => Promise<unknown>;
+  client: BaseSepoliaReadClient; address: Address; owner: Address; position: Position | undefined; refresh: (blockNumber: bigint) => Promise<unknown>;
 }) {
   const wallet = useEvmWallet();
   const config = useConfig();
@@ -98,8 +98,8 @@ function TransitionForm({ client, address, owner, position, refresh }: {
       setMessage("The Base Sepolia transaction reverted.");
       return;
     }
+    const receipt = await client.getTransactionReceipt({ hash });
     if (transaction.purpose === "settlement") {
-      const receipt = await client.getTransactionReceipt({ hash });
       const result = resultOf(receipt, address, owner);
       setSettled({ hash, result });
       setReview(null);
@@ -108,7 +108,7 @@ function TransitionForm({ client, address, owner, position, refresh }: {
       setMessage("Allowance confirmed. Review the next wallet action.");
     }
     setPending(null);
-    await Promise.all([refresh(), release.refetch()]);
+    await Promise.all([refresh(receipt.blockNumber), release.refetch()]);
   }
 
   async function act() {
