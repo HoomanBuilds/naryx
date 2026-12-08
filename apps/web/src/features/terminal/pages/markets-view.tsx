@@ -16,6 +16,7 @@ import { RegistryBrowser } from "./registry-browser";
 import { StrategyComparison } from "./strategy-comparison";
 import { StrategyGraphStudio } from "./strategy-graph-studio";
 import { NativeCashMarkets } from "./native-cash-markets";
+import { EquityCatalogue } from "./equity-catalogue";
 import styles from "./pages.module.css";
 
 const WATCHLIST_KEY = "naryx.terminal.market-watchlist.v1";
@@ -134,9 +135,10 @@ export function MarketsView() {
       <div className={styles.pageHead}>
         <div>
           <h1>Markets</h1>
-          <p>Discover native package markets, inspect executable package prices, and open the complete strategy book. Search stays in this browser.</p>
+          <p>Discover tokenized equities, inspect package prices, and open the complete strategy book.</p>
         </div>
         <div className={styles.headActions}>
+          <Link href="/events">Events and predictions</Link>
           <span className={status?.state === "live" ? styles.pillOk : status?.state === "stale" ? styles.pillWarn : styles.pill}>
             {status?.state === "live" ? "Live markets" : status?.state === "stale" ? "Stale markets" : status?.state === "loading" ? "Loading markets" : "Markets unavailable"}
           </span>
@@ -158,6 +160,8 @@ export function MarketsView() {
         <div><span>Strategy templates</span><strong>{templates}</strong><small>Published economic series</small></div>
         <div><span>Execution domains</span><strong>{domains}</strong><small>Across active catalogue entries</small></div>
       </section>
+
+      <EquityCatalogue baseUrl={publicApiBaseUrl} />
 
       <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 

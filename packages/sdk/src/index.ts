@@ -181,3 +181,7 @@ export { nativeCashAccountKey, nativeCashWalletAccountId, nativeCashAccountTrans
   reviewNativeCashBook, type NativeCashStandingBook, type NativeCashMakerAuthorization } from './native-cash.js';
 export { readNativeCashPending, updateNativeCashPending, NATIVE_CASH_PENDING_LIMIT,
   type NativeCashPendingTransaction } from './native-cash-pending.js';
+export type {
+  WorkspaceEquity, WorkspaceEvent, WorkspaceEventList, WorkspaceFeed, WorkspaceHeadline,
+  WorkspaceOutcomeDepth, WorkspaceOutcomeMarket, WorkspaceOutcomeObservation,
+} from '@naryx/protocol-types';

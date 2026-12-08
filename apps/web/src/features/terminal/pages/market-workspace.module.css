@@ -1,0 +1,148 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.panel, .eventHeader {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.panelHead, .eventHeader, .actionRow, .segments, .replay, .marketSelect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panelHead, .eventHeader {
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.panelHead {
+  border-bottom: 1px solid var(--line);
+}
+
+.panelHead h2, .ticket h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.panelHead span, .eventHeader p, .notice, .caption, .railTitle {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.eventHeader {
+  background: var(--panel-raised);
+  padding: 16px;
+}
+
+.eventHeader h2 {
+  margin: 4px 0;
+  font-size: clamp(18px, 2vw, 26px);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.filters, .selected, .detailMain {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.filters, .notice, .caption, .railTitle { padding: 10px 12px; }
+.filters { border-bottom: 1px solid var(--line); }
+.railTitle { font-weight: 600; }
+.caption { line-height: 1.55; }
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.field input, .field select, .marketSelect select, .filters button, .actionRow a, .actionRow button, .segments button, .replay button {
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  padding: 5px 8px;
+  background: var(--field);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.segments button { flex: 1; }
+.segments button[aria-pressed="true"], .actionRow button[aria-pressed="true"] { border-color: var(--yellow-edge); color: var(--yellow); }
+.checkbox, .marketSelect { color: var(--text-secondary); font-size: 12px; }
+.checkbox input { margin-right: 5px; }
+.marketSelect select { width: min(100%, 460px); }
+
+.eventRow, .headline {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  border-top: 1px solid var(--line-soft);
+  padding: 10px 12px;
+  color: var(--text-primary);
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.eventRow:hover, .headline:hover { background: var(--hover); }
+.eventRow[aria-pressed="true"] { box-shadow: inset 2px 0 var(--yellow); background: var(--field); }
+.eventRow strong, .headline strong { display: block; font-size: 13px; font-weight: 550; }
+.eventRow time, .eventRow small, .headline small { color: var(--text-dim); font-size: 11px; }
+
+.detailGrid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(225px, 290px); align-items: start; }
+.ticket { display: grid; gap: 12px; padding: 12px; position: sticky; top: 65px; }
+.ticket .caption { padding: 0; }
+.metrics, .stats { display: grid; gap: 10px; font-size: 12px; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); padding: 12px; }
+.metrics div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.metrics dd, .stats dd, .books td, .replay output { margin: 0; font-variant-numeric: tabular-nums; }
+.metrics dd { text-align: right; }
+.metrics dt, .stats dt { color: var(--text-dim); }
+.stats dd { margin-top: 4px; }
+.oddsChart { height: 245px; background: var(--field); }
+.replay { padding: 8px 12px; flex-wrap: wrap; font-size: 12px; }
+.replay label { display: grid; gap: 4px; flex: 1 1 130px; }
+.replay input { accent-color: var(--yellow); }
+.rules { padding: 12px 14px; border-top: 1px solid var(--line); }
+.rules summary { cursor: pointer; font-size: 13px; }
+.rules p { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.books { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; }
+.books table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.books caption { margin-bottom: 6px; text-align: left; font-weight: 600; }
+.books th, .books td { padding: 5px 0; border-bottom: 1px solid var(--line-soft); text-align: right; }
+.books th:first-child, .books td:first-child { text-align: left; }
+
+.catalogueRows { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }
+.catalogueRows a { display: grid; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); }
+.catalogueRows a:hover { background: var(--hover); }
+.catalogueRows strong { font-size: 13px; }
+.catalogueRows small { color: var(--text-dim); font-size: 11px; }
+.catalogueTools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 12px; }
+
+@media (max-width: 1110px) {
+  .detailGrid { grid-template-columns: minmax(0, 1fr); }
+  .ticket { position: static; }
+}
+
+@media (max-width: 720px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace > nav { max-height: 330px; overflow: auto; }
+  .eventHeader { align-items: start; flex-direction: column; }
+  .oddsChart { height: 190px; }
+}

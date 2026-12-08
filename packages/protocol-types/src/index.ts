@@ -1863,3 +1863,14 @@ export {
   type BuilderFeeViolation,
   type BuilderManifestInput,
 } from './builder-attribution.js';
+export type {
+  WorkspaceDepthLevel,
+  WorkspaceEquity,
+  WorkspaceEvent,
+  WorkspaceEventList,
+  WorkspaceFeed,
+  WorkspaceHeadline,
+  WorkspaceOutcomeDepth,
+  WorkspaceOutcomeMarket,
+  WorkspaceOutcomeObservation,
+} from './market-workspace.js';

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import bs58 from "bs58";
+import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
 import {
   compareProtocolIds,
   admitPrivateRfqEnvelope,
@@ -518,6 +519,7 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   const pinnedSuiteIds = options.pinnedSuiteIds ?? [];
   const { windowMs, maxRequests } = options.rateLimit;
   const clockMs = options.clockMs ?? Date.now;
+  const workspace = createMarketWorkspace(clockMs);
   const bookClock = createPackageBookClock(options);
   const limiter = createRateLimiter({ windowMs, maxRequests, clockMs });
   const strategyOrderIntake = options.strategyOrderIntake ?? (
@@ -929,6 +931,31 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   function readRoutes(url: URL): unknown {
     const path = url.pathname;
     let match: RegExpExecArray | null;
+    if (path === '/v1/workspace/events') {
+      onlyParams(url, ['category', 'query']);
+      const category = WORKSPACE_CATEGORIES.find((entry) => entry === (url.searchParams.get('category') ?? 'all'));
+      if (category === undefined) throw new RequestError(400, 'INVALID_REQUEST', 'Unknown event category.');
+      const query = (url.searchParams.get('query') ?? '').trim();
+      if (query.length > 100) throw new RequestError(400, 'INVALID_REQUEST', 'Event search is limited to 100 characters.');
+      return workspace.events(category, query);
+    }
+    if (path === '/v1/workspace/equities') {
+      onlyParams(url, []);
+      return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/headlines\/([A-Z0-9.-]{1,16})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.news(match[1] as string).then((feed) => ({ feed }))
+        .catch(() => { throw new RequestError(503, 'NEWS_UNAVAILABLE', 'The news feed is unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/markets\/([A-Za-z0-9_:-]{1,128})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.market(match[1] as string).catch(() => { throw new RequestError(503, 'PREDICTION_UNAVAILABLE', 'Prediction market data is unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/odds-history\/(\d{1,78})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.history(match[1] as string).catch(() => { throw new RequestError(503, 'HISTORY_UNAVAILABLE', 'Prediction history is unavailable.'); });
+    }
     if ((match = /^\/v1\/order-activations\/([0-9a-f]{64})$/.exec(path)) !== null) {
       onlyParams(url, []);
       const view = requireOrderActivations().view(match[1] as string);
