@@ -239,6 +239,8 @@ The browser requires a Devnet-capable Wallet Standard wallet and the venue's moc
 
 Makers can open the market's Liquidity tab to supply up to 100 mock USDC per deposit. Portfolio links to owned LP positions. Before resolution, withdrawal burns the reviewed share amount and returns outcome tokens. Matched YES and NO tokens redeem one-for-one for mock USDC. After resolution, LP holders can collect accrued outcome tokens and claim the winning payout in Trade. LP share and withdrawal amounts shown in previews are simulation results. The external venue does not have a minimum-output argument for these LP instructions.
 
+During ordinary event reads the API records observed Jupiter bids, asks and book levels at most once per minute per market. Replay selects a recorded snapshot at or before the selected instant, up to 30 minutes old. Set `NARYX_EVENT_BOOK_HISTORY_DB` to an absolute SQLite path outside the repository to retain up to seven days across restarts. With process memory only, retention is limited to 240 observations for each of the 128 recently sampled markets. The recorder starts collecting with new reads. It cannot backfill historical depth from a spot price or odds series.
+
 ## Cross-domain wallet approval proxy
 
 `NARYX_CROSS_DOMAIN_APPROVAL_ORIGIN` optionally enables two terminal routes:

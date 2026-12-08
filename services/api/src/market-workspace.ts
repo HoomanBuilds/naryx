@@ -16,6 +16,7 @@ import type {
   WorkspacePerpCandle,
   WorkspacePerpContext,
 } from '@naryx/protocol-types';
+import { memoryEventBookHistory, type EventBookHistory } from './event-book-history.js';
 
 export const WORKSPACE_CATEGORIES = ['all', 'finance', 'economics', 'crypto', 'tech', 'sports', 'politics', 'culture'] as const;
 type Category = typeof WORKSPACE_CATEGORIES[number];
@@ -295,7 +296,7 @@ function candle(value: unknown): WorkspacePerpCandle | null {
     source: string(row.externalSource) ?? 'Phoenix' };
 }
 
-export function createMarketWorkspace(clock: () => number) {
+export function createMarketWorkspace(clock: () => number, retainedBooks: EventBookHistory = memoryEventBookHistory()) {
   const cache = new Map<string, { expiresAt: number; response: Promise<{ observedAtMs: number; body: string }> }>();
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
   const newsKey = process.env.NARYX_BENZINGA_NEWS_API_KEY?.trim();
@@ -525,12 +526,23 @@ export function createMarketWorkspace(clock: () => number) {
       const rawIds = detail.clobTokenIds;
       const yesIndex = array(detail.outcomes).findIndex((item) => typeof item === 'string' && item.toLowerCase() === 'yes');
       const yesToken = yesIndex < 0 ? null : string(array(rawIds)[yesIndex]);
+      const market = outcome(detail);
+      const depth = data !== null && book.status === 'fulfilled' && Array.isArray(data.yes_dollars) && Array.isArray(data.no_dollars)
+        ? { observedAtMs: book.value.observedAtMs, yes: depthSide(data.yes_dollars), no: depthSide(data.no_dollars) } : null;
+      if (depth && market?.id === id && details.status === 'fulfilled') {
+        const { provider, buyYesMicros, sellYesMicros, buyNoMicros, sellNoMicros } = market;
+        try { retainedBooks.record(id, { observedAtMs: Math.max(details.value.observedAtMs, depth.observedAtMs), depth,
+          market: { provider, buyYesMicros, sellYesMicros, buyNoMicros, sellNoMicros } }); }
+        catch { /* Live data stays available if history storage fails. */ }
+      }
       return {
-        market: outcome(detail),
-        depth: data !== null && book.status === 'fulfilled' && Array.isArray(data.yes_dollars) && Array.isArray(data.no_dollars)
-          ? { observedAtMs: book.value.observedAtMs, yes: depthSide(data.yes_dollars), no: depthSide(data.no_dollars) } : null,
+        market,
+        depth,
         historyToken: detail.provider === 'polymarket' && yesToken !== null && /^\d{1,78}$/.test(yesToken) ? yesToken : null,
       };
+    },
+    bookAt(id: string, atMs: number) {
+      return { snapshot: retainedBooks.atOrBefore(id, atMs) };
     },
     async history(token: string): Promise<WorkspaceFeed<WorkspaceOutcomeObservation>> {
       const params = new URLSearchParams({ market: token, interval: '1w', fidelity: '60' });

@@ -12,11 +12,12 @@ export function EventOddsChart({ observations, candles = [], onReplay }: { obser
   const series = useRef<ISeriesApi<"Line"> | null>(null);
   const priceSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
-  const index = cursor === null ? observations.length - 1 : Math.min(cursor, observations.length - 1);
+  const nextSample = cursor === null ? -1 : observations.findIndex((item) => item.atMs > cursor);
+  const index = nextSample < 0 ? observations.length - 1 : nextSample - 1;
   const sample = observations[index];
   const showOdds = observations.length > 0;
   const showPrice = candles.length > 0;
-  const candleLimit = cursor === null || sample === undefined ? Infinity : sample.atMs;
+  const candleLimit = cursor ?? Infinity;
   const visibleCandles = useMemo(() => Array.from(new Map(candles.filter((bar) => bar.closesAtMs <= candleLimit).map((bar) => {
     const time = Math.floor(bar.startsAtMs / 1_000) as UTCTimestamp;
     return [time, { time, open: Number(bar.open), high: Number(bar.high), low: Number(bar.low), close: Number(bar.close) }] as const;
@@ -54,9 +55,9 @@ export function EventOddsChart({ observations, candles = [], onReplay }: { obser
       <div ref={host} className={showOdds && showPrice ? styles.combinedChart : styles.oddsChart} aria-label={showOdds ? "Event odds and available reference market history" : "Market price history"} />
       {showOdds ? <div className={styles.replay}>
         <label><span>Replay observed odds</span><input type="range" min={0} max={Math.max(0, observations.length - 1)} value={Math.max(0, index)} onChange={(e) => {
-          const next = Number(e.target.value);
-          setCursor(next);
-          onReplay?.(observations[next]?.atMs ?? null);
+          const selected = observations[Number(e.target.value)]?.atMs ?? null;
+          setCursor(selected);
+          onReplay?.(selected);
         }} /></label>
         {sample ? <output>{new Date(sample.atMs).toLocaleString()} <strong>{(sample.yesPriceMicros / 10_000).toFixed(1)}%</strong></output> : null}
         {cursor !== null ? <button type="button" onClick={() => { setCursor(null); onReplay?.(null); }}>Latest</button> : null}

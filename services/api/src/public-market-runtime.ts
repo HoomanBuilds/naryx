@@ -18,6 +18,7 @@ import type {
 } from "@naryx/protocol-types";
 import { SqlitePackageExchangeStore } from "./package-exchange-store.js";
 import { createPackageBookClock, createPublicApiHandler } from "./public-api.js";
+import { openEventBookHistory } from './event-book-history.js';
 import { SqliteRegistryStore } from "./registry-store.js";
 import { createSolverApiHandler, createSolverStream, type AdmissionContext } from "./solver-api.js";
 import { SqliteSolverApiStore } from "./solver-api-store.js";
@@ -920,7 +921,18 @@ export function loadPublicMarketRuntime(
     const catalogue = catalogueSigner === undefined
       ? undefined
       : createCatalogueIssuer({ exchange: store, ...(registry === undefined ? {} : { registry }), ...catalogueSigner, clockMs });
+    const eventBookPath = optional(environment.NARYX_EVENT_BOOK_HISTORY_DB);
+    let eventBookHistory: ReturnType<typeof openEventBookHistory> | undefined;
+    if (eventBookPath !== undefined) {
+      try {
+        eventBookHistory = openEventBookHistory(eventBookPath);
+        opened.push(eventBookHistory);
+      } catch (error) {
+        process.stderr.write(`Event book history uses process memory: ${error instanceof Error ? error.message : 'database unavailable'}\n`);
+      }
+    }
     const publicHandler = createPublicApiHandler({
+      ...(eventBookHistory === undefined ? {} : { eventBookHistory }),
       packageQuantityScales: new Map([...support.backingAtomsPerPackageUnit]
         .flatMap(([id, backing]) => backing.quantityScale === undefined ? [] : [[id, backing.quantityScale] as const])),
       exchange: store,

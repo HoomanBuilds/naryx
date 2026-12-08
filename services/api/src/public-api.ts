@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import bs58 from "bs58";
 import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
+import type { EventBookHistory } from './event-book-history.js';
 import { loadPredictDevnetWorkspace, parsePredictLiquidity, parsePredictOrder, parsePredictRead } from './predict-devnet-workspace.js';
 import {
   compareProtocolIds,
@@ -368,6 +369,7 @@ export interface PublicApiOptions {
   readonly unitClock?: (unit: string) => bigint | undefined;
   readonly rateLimit: { readonly windowMs: number; readonly maxRequests: number };
   readonly clockMs?: () => number;
+  readonly eventBookHistory?: EventBookHistory;
 }
 
 class RequestError extends Error {
@@ -520,7 +522,7 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   const pinnedSuiteIds = options.pinnedSuiteIds ?? [];
   const { windowMs, maxRequests } = options.rateLimit;
   const clockMs = options.clockMs ?? Date.now;
-  const workspace = createMarketWorkspace(clockMs);
+  const workspace = createMarketWorkspace(clockMs, options.eventBookHistory);
   let predict: ReturnType<typeof loadPredictDevnetWorkspace> | undefined;
   function predictRuntime() {
     if (predict === undefined) {
@@ -1046,6 +1048,14 @@ export function createPublicApiHandler(options: PublicApiOptions) {
     if ((match = /^\/v1\/workspace\/markets\/([A-Za-z0-9_:-]{1,128})$/.exec(path)) !== null) {
       onlyParams(url, []);
       return workspace.market(match[1] as string).catch(() => { throw new RequestError(503, 'PREDICTION_UNAVAILABLE', 'Prediction market data is unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/event-books\/([A-Za-z0-9_:-]{1,128})$/.exec(path)) !== null) {
+      onlyParams(url, ['at']);
+      const at = url.searchParams.get('at') ?? '';
+      if (!/^\d{1,16}$/.test(at) || !Number.isSafeInteger(Number(at)) || Number(at) <= 0 || Number(at) > clockMs()) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Provide a past UTC timestamp in milliseconds.');
+      }
+      return workspace.bookAt(match[1] as string, Number(at));
     }
     if ((match = /^\/v1\/workspace\/odds-history\/(\d{1,78})$/.exec(path)) !== null) {
       onlyParams(url, []);

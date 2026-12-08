@@ -22,6 +22,8 @@ const CATEGORIES = ["all", "finance", "economics", "crypto", "tech", "sports", "
 const LABELS = { all: "All events", finance: "Equities & finance", economics: "Macro", crypto: "Crypto", tech: "Technology", sports: "Sports", politics: "Politics", culture: "Culture" };
 type Category = typeof CATEGORIES[number];
 type MarketDetail = { market: WorkspaceOutcomeMarket | null; depth: WorkspaceOutcomeDepth | null; historyToken: string | null };
+type RecordedBook = { snapshot: { observedAtMs: number; depth: WorkspaceOutcomeDepth;
+  market: Pick<WorkspaceOutcomeMarket, "provider" | "buyYesMicros" | "sellYesMicros" | "buyNoMicros" | "sellNoMicros"> } | null };
 
 const date = (value: number | null) => value === null ? "Unpublished" : new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const price = (value: number | null) => value === null ? "Unavailable" : `${(value / 10_000).toLocaleString(undefined, { maximumFractionDigits: 4 })} cents`;
@@ -130,16 +132,21 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
   const candles = context?.candles?.entries ?? [];
   const odds = history.data?.entries ?? [];
   const [replayAt, setReplayAt] = useState<number | null>(null);
+  const recorded = useMarketWorkspace<RecordedBook>(baseUrl, replayAt === null ? null : `/v1/workspace/event-books/${encodeURIComponent(item.id)}?at=${replayAt}`, 60_000);
+  const historical = replayAt === null ? null : recorded.data?.snapshot ?? null;
+  const displayedDepth = replayAt === null ? depth : historical?.depth ?? null;
+  const displayedQuote = replayAt === null ? market : historical?.market ?? null;
   return (
     <div className={styles.detailGrid}>
       <div className={styles.detailMain}>
         <section className={styles.panel}>
-          <div className={styles.panelHead}><h2>{market.title}</h2><span>{market.provider} / {market.status}</span></div>
+          <div className={styles.panelHead}><h2>{market.title}</h2><span>{market.provider} / {replayAt === null ? market.status : "Replay"}</span></div>
           <dl className={styles.stats}>
-            <div><dt>YES bid / ask</dt><dd>{price(market.sellYesMicros)} / {price(market.buyYesMicros)}</dd></div>
-            <div><dt>NO bid / ask</dt><dd>{price(market.sellNoMicros)} / {price(market.buyNoMicros)}</dd></div>
+            <div><dt>YES bid / ask</dt><dd>{price(displayedQuote?.sellYesMicros ?? null)} / {price(displayedQuote?.buyYesMicros ?? null)}</dd></div>
+            <div><dt>NO bid / ask</dt><dd>{price(displayedQuote?.sellNoMicros ?? null)} / {price(displayedQuote?.buyNoMicros ?? null)}</dd></div>
             <div><dt>Trade cutoff</dt><dd>{date(market.closeAtMs)}</dd></div>
-            {market.result ? <div><dt>Resolved {date(market.resolvedAtMs)}</dt><dd>{market.result.toUpperCase()}</dd></div> : null}
+            {market.result && (replayAt === null || (market.resolvedAtMs !== null && market.resolvedAtMs <= replayAt))
+              ? <div><dt>Resolved {date(market.resolvedAtMs)}</dt><dd>{market.result.toUpperCase()}</dd></div> : null}
           </dl>
           {error ? <p className={styles.notice} role="status">Live detail unavailable. Showing the last available market context.</p> : null}
           {odds.length > 0 || candles.length > 0 ? <>
@@ -154,22 +161,28 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
           <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} eventId={eventId} />
         </section>
         <section className={styles.panel}>
-          <div className={styles.panelHead}><h2>Order book</h2>{depth ? <span>Observed {date(depth.observedAtMs)}</span> : null}</div>
-          {depth ? <div className={styles.books}>
+          <div className={styles.panelHead}><h2>{replayAt === null ? "Order book" : "Recorded order book"}</h2>
+            {displayedDepth ? <span>Observed {date(historical?.observedAtMs ?? displayedDepth.observedAtMs)}</span> : null}</div>
+          {displayedDepth ? <div className={styles.books}>
             {(["yes", "no"] as const).map((side) => <div key={side}>
               <table><caption>{side.toUpperCase()} bids</caption>
                 <thead><tr><th>Price</th><th>Contracts</th></tr></thead>
-                <tbody>{depth[side].length ? depth[side].map((level) => (
+                <tbody>{displayedDepth[side].length ? displayedDepth[side].map((level) => (
                   <tr key={level.priceMicros}><td>{price(level.priceMicros)}</td><td>{level.contracts}</td></tr>
                 )) : <tr><td colSpan={2}>No resting bids</td></tr>}</tbody>
               </table>
             </div>)}
-          </div> : <p className={styles.notice}>Order-book depth is unavailable.</p>}
+          </div> : <p className={styles.notice}>{replayAt === null ? "Order-book depth is unavailable."
+            : recorded.loading ? "Loading the recorded book."
+              : recorded.error ? "Recorded depth is unavailable."
+                : "No order book was recorded in the 30 minutes before this replay time."}</p>}
         </section>
         <HeadlinePanel baseUrl={baseUrl} symbol={newsSymbol} asOf={replayAt} />
         {macro ? <OfficialPublications baseUrl={baseUrl} asOf={replayAt} /> : null}
       </div>
-      <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
+      {replayAt === null ? <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
+        : <aside className={`${styles.panel} ${styles.ticket}`} aria-label="Historical replay"><h2>Replay</h2>
+          <p className={styles.caption}>Select Latest on the chart to return to current quotes and the order ticket.</p></aside>}
     </div>
   );
 }
