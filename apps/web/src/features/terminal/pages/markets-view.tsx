@@ -17,6 +17,7 @@ import { StrategyComparison } from "./strategy-comparison";
 import { StrategyGraphStudio } from "./strategy-graph-studio";
 import { NativeCashMarkets } from "./native-cash-markets";
 import { EquityCatalogue } from "./equity-catalogue";
+import { PerpExplorer } from "./perp-explorer";
 import styles from "./pages.module.css";
 
 const WATCHLIST_KEY = "naryx.terminal.market-watchlist.v1";
@@ -162,6 +163,7 @@ export function MarketsView() {
       </section>
 
       <EquityCatalogue baseUrl={publicApiBaseUrl} />
+      <PerpExplorer baseUrl={publicApiBaseUrl} />
 
       <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 

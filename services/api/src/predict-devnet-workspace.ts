@@ -43,7 +43,12 @@ export function loadPredictDevnetWorkspace(environment: NodeJS.ProcessEnv) {
       || typeof row.closeAtMs !== 'number' || !Number.isSafeInteger(row.closeAtMs) || row.closeAtMs <= 0) {
       throw new Error('An approved prediction market requires title, rules and exact expiry');
     }
-    return { address: publicKey(row.address), authority: publicKey(row.authority), title: row.title, rules: row.rules, closeAtMs: row.closeAtMs };
+    const referenceEventId = row.referenceEventId ?? null;
+    if (referenceEventId !== null && (typeof referenceEventId !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(referenceEventId))) {
+      throw new Error('An optional reference event must have a valid exact identifier');
+    }
+    return { address: publicKey(row.address), authority: publicKey(row.authority), title: row.title, rules: row.rules,
+      closeAtMs: row.closeAtMs, referenceEventId };
   });
   if (new Set(markets.map((market) => market.address)).size !== markets.length) throw new Error('Duplicate PREDICT market identity');
   return createPredictDevnetAdapter({ rpcUrl, markets, program: {

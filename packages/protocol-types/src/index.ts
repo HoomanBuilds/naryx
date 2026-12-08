@@ -1866,6 +1866,7 @@ export {
 export type {
   WorkspaceDepthLevel,
   WorkspaceEquity,
+  WorkspaceEquityQuote,
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
@@ -1873,4 +1874,7 @@ export type {
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
   WorkspaceOutcomeObservation,
+  WorkspacePerp,
+  WorkspacePerpCandle,
+  WorkspacePerpContext,
 } from './market-workspace.js';

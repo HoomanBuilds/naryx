@@ -7,7 +7,7 @@ import { getOutcomeQuote, reviewOutcomeTransaction, type OutcomeAction, type Out
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
-type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null };
+type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null; referenceEventId: string | null };
 type Position = { collateralMicros: string; yesMicros: string; noMicros: string; outcome: string | null };
 type Submission = { signature: string; lastValidBlockHeight: number };
 type Confirmation = { state: "pending" | "expired" | "failed" | "confirmed"; feeLamports: number | null;
@@ -150,13 +150,14 @@ function PredictMarketTicket({ baseUrl, market, owner }: { baseUrl: string; mark
   </div>;
 }
 
-export function PredictDevnetTrading({ baseUrl }: { baseUrl: string | null }) {
+export function PredictDevnetTrading({ baseUrl, referenceEventId }: { baseUrl: string | null; referenceEventId: string | null }) {
   const markets = useMarketWorkspace<{ markets: Market[] }>(baseUrl, "/v1/workspace/predict/markets", 45_000);
   const wallet = useSolanaWallet();
   const modal = useWalletModal();
   const [selected, select] = useState<string | null>(null);
   const available = markets.data?.markets ?? [];
-  const market = available.find((entry) => entry.address === selected) ?? available[0];
+  const linked = referenceEventId === null ? undefined : available.find((entry) => entry.referenceEventId === referenceEventId);
+  const market = available.find((entry) => entry.address === selected) ?? linked ?? available[0];
   const owner = wallet.selectedAccount?.address;
 
   return <section className={styles.panel} id="predict-devnet" aria-labelledby="predict-devnet-title">
@@ -164,6 +165,9 @@ export function PredictDevnetTrading({ baseUrl }: { baseUrl: string | null }) {
     {markets.loading ? <p className={styles.notice}>Reading qualified Devnet markets</p> : null}
     {markets.error || (markets.data && !market) ? <p className={styles.notice}>Qualified PREDICT markets are unavailable.</p> : null}
     {market && !markets.error ? <>
+      {referenceEventId !== null ? <p className={styles.notice}>{market.referenceEventId === referenceEventId
+        ? "This Devnet market is linked to the selected event. Review its own settlement rule before signing."
+        : "This market is available for standalone trading. It has no reviewed link to the selected event."}</p> : null}
       <div className={styles.predictControls}>
         <label className={styles.field}>Market <select value={market.address} onChange={(e) => select(e.target.value)}>
           {available.map((entry) => <option key={entry.address} value={entry.address}>{entry.title}</option>)}

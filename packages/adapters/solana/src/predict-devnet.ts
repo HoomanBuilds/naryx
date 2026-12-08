@@ -18,7 +18,8 @@ const MIN_SIZE = 1_000n;
 const MAX_SLIPPAGE_BPS = 250n;
 const require = createRequire(import.meta.url);
 
-export type PredictDevnetMarket = Readonly<{ address: string; authority: string; title: string; rules: string; closeAtMs: number }>;
+export type PredictDevnetMarket = Readonly<{ address: string; authority: string; title: string; rules: string;
+  closeAtMs: number; referenceEventId: string | null }>;
 export type PredictDevnetAction = 'buyYes' | 'buyNo' | 'sellYes' | 'sellNo' | 'claim';
 
 const DIRECTIONS = { buyYes: 'usdcToYes', buyNo: 'usdcToNo', sellYes: 'yesToUsdc', sellNo: 'noToUsdc' } as const;

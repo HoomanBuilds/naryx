@@ -143,6 +143,8 @@ export {
   verifySealedAuctionResult,
   verifySelectiveDisclosure,
 } from '@naryx/protocol-types';
+export { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, aaveSepoliaLoanTransaction,
+  type AaveSepoliaAction } from './aave-base-sepolia.js';
 export {
   stressPortfolio,
   type AssetRef,
@@ -182,6 +184,7 @@ export { nativeCashAccountKey, nativeCashWalletAccountId, nativeCashAccountTrans
 export { readNativeCashPending, updateNativeCashPending, NATIVE_CASH_PENDING_LIMIT,
   type NativeCashPendingTransaction } from './native-cash-pending.js';
 export type {
-  WorkspaceEquity, WorkspaceEvent, WorkspaceEventList, WorkspaceFeed, WorkspaceHeadline,
+  WorkspaceEquity, WorkspaceEquityQuote, WorkspaceEvent, WorkspaceEventList, WorkspaceFeed, WorkspaceHeadline,
   WorkspaceOutcomeDepth, WorkspaceOutcomeMarket, WorkspaceOutcomeObservation,
+  WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext,
 } from '@naryx/protocol-types';

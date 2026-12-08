@@ -1,6 +1,7 @@
 import type {
   WorkspaceDepthLevel,
   WorkspaceEquity,
+  WorkspaceEquityQuote,
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
@@ -8,14 +9,21 @@ import type {
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
   WorkspaceOutcomeObservation,
+  WorkspacePerp,
+  WorkspacePerpCandle,
+  WorkspacePerpContext,
 } from '@naryx/protocol-types';
 
 export const WORKSPACE_CATEGORIES = ['all', 'finance', 'economics', 'crypto', 'tech', 'sports', 'politics', 'culture'] as const;
 type Category = typeof WORKSPACE_CATEGORIES[number];
 
 const JUPITER = 'https://api.jup.ag/prediction/v1';
+const JUPITER_API = 'https://api.jup.ag/';
+const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGkZwyTDt1v';
 const BLS_CALENDAR = 'https://www.bls.gov/schedule/news_release/bls.ics';
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
+const PHOENIX = 'https://perp-api.phoenix.trade';
+const HOUR_MS = 3_600_000;
 const ET = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -137,6 +145,41 @@ function equity(value: unknown): WorkspaceEquity | null {
     issuerSession: string(trading.currentPeriod), deployments };
 }
 
+function perp(value: unknown): WorkspacePerp | null {
+  const row = record(value);
+  const metadata = record(row.metadata);
+  const symbol = string(row.symbol);
+  const marketAccount = string(row.marketPubkey);
+  if (!symbol || !marketAccount) return null;
+  const earnings = array(metadata.earningsDatesV2).flatMap((value) => {
+    const item = record(value);
+    const date = string(item.date);
+    const session = item.time === 'amc' || item.time === 'bmo' ? item.time : null;
+    return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, session }] : [];
+  });
+  return { symbol, marketAccount, name: string(row.displayName) ?? string(metadata.name) ?? symbol,
+    venueStatus: string(row.marketStatus) ?? 'unknown', assetClass: string(metadata.assetClass), earnings };
+}
+
+function bookSide(value: unknown, descending: boolean): (readonly [number, number])[] {
+  return array(value).flatMap((row) => {
+    if (!Array.isArray(row)) return [];
+    const [price, size] = row;
+    return typeof price === 'number' && price > 0 && Number.isFinite(price) && typeof size === 'number' && size > 0 && Number.isFinite(size)
+      ? [[price, size] as const] : [];
+  }).sort((a, b) => descending ? b[0] - a[0] : a[0] - b[0]).slice(0, 12);
+}
+
+function candle(value: unknown): WorkspacePerpCandle | null {
+  const row = record(value);
+  const { time, open, high, low, close } = row;
+  if (row.isFinal !== true || typeof time !== 'number' || !Number.isSafeInteger(time) || time <= 0
+    || typeof open !== 'number' || typeof high !== 'number' || typeof low !== 'number' || typeof close !== 'number'
+    || ![open, high, low, close].every((entry) => Number.isFinite(entry) && entry > 0)
+    || low > Math.min(open, close) || high < Math.max(open, close)) return null;
+  return { startsAtMs: time, closesAtMs: time + HOUR_MS, open, high, low, close, source: string(row.externalSource) ?? 'Phoenix' };
+}
+
 export function createMarketWorkspace(clock: () => number) {
   const cache = new Map<string, { expiresAt: number; response: Promise<{ observedAtMs: number; body: string }> }>();
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
@@ -147,7 +190,7 @@ export function createMarketWorkspace(clock: () => number) {
     const cached = cache.get(url);
     if (cached && cached.expiresAt > before) return cached.response;
     const headers: Record<string, string> = { Accept: 'application/json, text/calendar' };
-    if (url.startsWith(`${JUPITER}/`) && apiKey) headers['x-api-key'] = apiKey;
+    if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
     const response = fetch(url, { headers, signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
       return { observedAtMs: clock(), body: await res.text() };
@@ -179,7 +222,69 @@ export function createMarketWorkspace(clock: () => number) {
     return { source: 'Bureau of Labor Statistics', observedAtMs: data.observedAtMs, entries: calendar(data.body, clock()) };
   }
 
+  async function perps(): Promise<WorkspaceFeed<WorkspacePerp>> {
+    const data = await fetchRead(`${PHOENIX}/v1/view/exchange/markets`, 60_000);
+    const payload: unknown = JSON.parse(data.body);
+    if (!Array.isArray(payload)) throw new Error('Phoenix catalogue unavailable');
+    return { source: 'Phoenix', observedAtMs: data.observedAtMs, entries: payload.flatMap((row) => perp(row) ?? []) };
+  }
+
+  async function equities(): Promise<WorkspaceFeed<WorkspaceEquity>> {
+    const data = await fetchRead(XSTOCKS, 60_000);
+    const payload: unknown = JSON.parse(data.body);
+    const rows = Array.isArray(payload) ? payload : record(payload).assets ?? record(payload).data;
+    if (!Array.isArray(rows)) throw new Error('Equity catalogue unavailable');
+    return { source: 'xStocks', observedAtMs: data.observedAtMs, entries: rows.flatMap((row) => equity(row) ?? []) };
+  }
+
   return {
+    perps,
+    equities,
+    async equityQuote(symbol: string, side: 'buy' | 'sell', size: string): Promise<WorkspaceEquityQuote> {
+      const asset = (await equities()).entries.find((row) => row.symbol === symbol);
+      const mint = asset?.deployments.find((row) => row.network.toLowerCase() === 'solana')?.address;
+      if (!asset || asset.issuerHalted || !mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) throw new Error('No eligible Solana instrument');
+      const data = await fetchRead(`${JUPITER_API}tokens/v2/search?${new URLSearchParams({ query: mint })}`, 300_000);
+      const token = array(JSON.parse(data.body)).map(record).find((row) => row.id === mint);
+      const decimals = token?.decimals;
+      if (typeof decimals !== 'number' || !Number.isSafeInteger(decimals) || decimals < 0 || decimals > 18) throw new Error('Token decimals unavailable');
+      const inputDecimals = side === 'buy' ? 6 : decimals;
+      const [whole, fraction = ''] = size.split('.');
+      if (!whole || fraction.length > inputDecimals) throw new Error('The size uses more precision than the input mint');
+      const inputAtoms = BigInt(whole + fraction.padEnd(inputDecimals, '0')).toString();
+      if (inputAtoms === '0' || BigInt(inputAtoms) > 18_446_744_073_709_551_615n) throw new Error('Invalid quote size');
+      const inputMint = side === 'buy' ? SOLANA_USDC : mint;
+      const outputMint = side === 'buy' ? mint : SOLANA_USDC;
+      const params = new URLSearchParams({ inputMint, outputMint, amount: inputAtoms });
+      const quote = await fetchRead(`${JUPITER_API}swap/v2/order?${params}`, 4_000);
+      const row = record(JSON.parse(quote.body));
+      const outputAtoms = string(row.outAmount);
+      if (row.inputMint !== inputMint || row.outputMint !== outputMint || row.inAmount !== inputAtoms
+        || !outputAtoms || !/^[1-9]\d{0,19}$/.test(outputAtoms) || row.transaction) throw new Error('Invalid reference quote');
+      return { symbol, side, mint, assetDecimals: decimals, inputAtoms, outputAtoms, router: string(row.router), observedAtMs: quote.observedAtMs };
+    },
+    async perpContext(symbol: string): Promise<WorkspacePerpContext | null> {
+      const catalogue = await perps();
+      const market = catalogue.entries.find((row) => row.symbol === symbol);
+      if (!market) return null;
+      const currentBucket = Math.floor(clock() / HOUR_MS) * HOUR_MS;
+      const params = new URLSearchParams({ timeframe: '1h', from: String(currentBucket - 7 * 24 * HOUR_MS),
+        to: String(currentBucket), includePartial: 'false', limit: '200' });
+      const key = encodeURIComponent(symbol);
+      const [book, history] = await Promise.allSettled([
+        fetchRead(`${PHOENIX}/v1/view/orderbook/${key}`, 10_000), fetchRead(`${PHOENIX}/v1/candles_v2/${key}?${params}`, 120_000),
+      ]);
+      const depth = book.status === 'fulfilled' ? record(JSON.parse(book.value.body)) : {};
+      const bars = history.status === 'fulfilled' ? record(JSON.parse(history.value.body)).bars : null;
+      return {
+        market,
+        book: book.status === 'fulfilled' && typeof depth.slot === 'number' && Array.isArray(depth.bids) && Array.isArray(depth.asks)
+          ? { slot: depth.slot, observedAtMs: book.value.observedAtMs, bids: bookSide(depth.bids, true), asks: bookSide(depth.asks, false) } : null,
+        candles: history.status === 'fulfilled' && Array.isArray(bars)
+          ? { source: 'Phoenix candle API', observedAtMs: history.value.observedAtMs,
+            entries: bars.flatMap((row) => candle(row) ?? []).sort((a, b) => a.startsAtMs - b.startsAtMs) } : null,
+      };
+    },
     async events(category: Category, query: string): Promise<WorkspaceEventList> {
       const [predictionFeed, calendarFeed] = await Promise.allSettled([predictions(category, query), releases()]);
       return {
@@ -216,13 +321,6 @@ export function createMarketWorkspace(clock: () => number) {
         return atMs === null || yesPriceMicros === null ? [] : [{ atMs, yesPriceMicros }];
       }).sort((a, b) => a.atMs - b.atMs);
       return { source: 'Polymarket', observedAtMs: data.observedAtMs, entries };
-    },
-    async equities(): Promise<WorkspaceFeed<WorkspaceEquity>> {
-      const data = await fetchRead(XSTOCKS, 60_000);
-      const payload: unknown = JSON.parse(data.body);
-      const rows = Array.isArray(payload) ? payload : record(payload).assets ?? record(payload).data;
-      if (!Array.isArray(rows)) throw new Error('Equity catalogue unavailable');
-      return { source: 'xStocks', observedAtMs: data.observedAtMs, entries: rows.flatMap((row) => equity(row) ?? []) };
     },
     async news(symbol: string): Promise<WorkspaceFeed<WorkspaceHeadline> | null> {
       if (!newsKey) return null;

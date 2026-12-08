@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { WalletProviders } from "@/features/wallet/wallet-providers";
+import { EventAlertWatch } from "../pages/prediction-alerts";
 import { TerminalHeader } from "./terminal-header";
 import { TerminalProvider, type TerminalServiceConfig } from "./terminal-context";
 import { TransactionNotices, TransactionWatch } from "./transaction-watch";
@@ -19,6 +20,7 @@ export function TerminalShell({ config, children }: { config: TerminalServiceCon
           <TerminalHeader />
           {children}
           <TransactionWatch />
+          <EventAlertWatch />
           <TransactionNotices />
         </div>
       </TerminalProvider>

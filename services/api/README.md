@@ -217,13 +217,14 @@ Set `NARYX_PREDICT_DEVNET_MANIFEST` to an absolute path outside the repository a
       "authority": "REVIEWED_MARKET_RESOLUTION_AUTHORITY",
       "title": "Reviewed question",
       "rules": "Exact resolution terms and source",
-      "closeAtMs": 0
+      "closeAtMs": 0,
+      "referenceEventId": null
     }
   ]
 }
 ```
 
-Fill all placeholders with reviewed Devnet values. Use JSON `null` for an immutable program. The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
+Fill all placeholders with reviewed Devnet values. Use JSON `null` for an immutable program. Use `referenceEventId` only for a reviewed relationship to a terminal event. The venue's own market rules always govern payout. The browser requires a Devnet-capable Wallet Standard wallet and the venue's mock USDC for buys. The preview simulates an unsigned transaction to obtain size-aware expected output. The submitted instruction enforces the reviewed minimum. The status view reports the observed signature, network fee, and token balance changes from Devnet. Claim access follows the venue's resolved outcome and the wallet's winning-token balance. [PREDICT Devnet integration guide](https://predict-pm-amm.dev/hackathon.md)
 
 ## Cross-domain wallet approval proxy
 

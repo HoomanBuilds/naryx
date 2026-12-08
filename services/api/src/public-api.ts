@@ -977,6 +977,25 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });
     }
+    if ((match = /^\/v1\/workspace\/equities\/([A-Za-z0-9.-]{1,32})\/quote$/.exec(path)) !== null) {
+      onlyParams(url, ['side', 'size']);
+      const side = url.searchParams.get('side');
+      const size = url.searchParams.get('size') ?? '';
+      if ((side !== 'buy' && side !== 'sell') || !/^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(size)) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Choose a side and an exact decimal quote size.');
+      }
+      return workspace.equityQuote(match[1] as string, side, size).catch(() => {
+        throw new RequestError(503, 'EQUITY_QUOTE_UNAVAILABLE', 'A reference quote is unavailable at this size.');
+      });
+    }
+    if (path === '/v1/workspace/perps') {
+      onlyParams(url, []);
+      return workspace.perps().catch(() => { throw new RequestError(503, 'PERPS_UNAVAILABLE', 'Phoenix catalogue is unavailable.'); });
+    }
+    if ((match = /^\/v1\/workspace\/perps\/([A-Za-z0-9_.:-]{1,32})$/.exec(path)) !== null) {
+      onlyParams(url, []);
+      return workspace.perpContext(match[1] as string).catch(() => { throw new RequestError(503, 'PERP_UNAVAILABLE', 'Phoenix market data is unavailable.'); });
+    }
     if ((match = /^\/v1\/workspace\/headlines\/([A-Z0-9.-]{1,16})$/.exec(path)) !== null) {
       onlyParams(url, []);
       return workspace.news(match[1] as string).then((feed) => ({ feed }))

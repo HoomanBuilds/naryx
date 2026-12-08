@@ -116,6 +116,7 @@
 .metrics dt, .stats dt { color: var(--text-dim); }
 .stats dd { margin-top: 4px; }
 .oddsChart { height: 245px; background: var(--field); }
+.combinedChart { height: 340px; background: var(--field); }
 .replay { padding: 8px 12px; flex-wrap: wrap; font-size: 12px; }
 .replay label { display: grid; gap: 4px; flex: 1 1 130px; }
 .replay input { accent-color: var(--yellow); }
@@ -129,8 +130,8 @@
 .books th:first-child, .books td:first-child { text-align: left; }
 
 .catalogueRows { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }
-.catalogueRows a { display: grid; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); }
-.catalogueRows a:hover { background: var(--hover); }
+.catalogueRows button { display: grid; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+.catalogueRows button:hover, .catalogueRows button[aria-pressed="true"] { background: var(--hover); }
 .catalogueRows strong { font-size: 13px; }
 .catalogueRows small { color: var(--text-dim); font-size: 11px; }
 .catalogueTools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 12px; }
@@ -140,9 +141,18 @@
 .predictTicket { border-top: 1px solid var(--line); }
 .predictReview { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); margin: 0 12px 12px; border-radius: var(--radius-small); font-size: 12px; }
 .predictReview p { color: var(--text-secondary); }
+.exposureRow, .scenario { display: grid; gap: 6px; padding: 10px 12px; font-size: 12px; border-bottom: 1px solid var(--line-soft); }
+.exposureRow span, .scenario p { color: var(--text-secondary); }
+.exposureRow a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.scenario { padding: 8px 0; }
+.scenario button { justify-self: start; min-height: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 4px 8px; }
+.marketContext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 360px); gap: 12px; }
+.equityDetail { border: 1px solid var(--line); border-radius: var(--radius-small); margin: 0 12px 12px; }
+.eventLink { padding: 8px 12px; color: var(--yellow); font-size: 12px; }
 
 @media (max-width: 1110px) {
   .detailGrid { grid-template-columns: minmax(0, 1fr); }
+  .marketContext { grid-template-columns: minmax(0, 1fr); }
   .ticket { position: static; }
 }
 

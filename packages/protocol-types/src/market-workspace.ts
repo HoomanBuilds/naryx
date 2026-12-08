@@ -67,3 +67,44 @@ export interface WorkspaceHeadline {
   readonly publishedAtMs: number | null;
   readonly source: string;
 }
+
+export interface WorkspacePerp {
+  readonly symbol: string;
+  readonly name: string;
+  readonly assetClass: string | null;
+  readonly venueStatus: string;
+  readonly marketAccount: string;
+  readonly earnings: readonly { date: string; session: 'amc' | 'bmo' | null }[];
+}
+
+export interface WorkspacePerpCandle {
+  readonly startsAtMs: number;
+  readonly closesAtMs: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly source: string;
+}
+
+export interface WorkspacePerpContext {
+  readonly market: WorkspacePerp;
+  readonly book: {
+    readonly slot: number;
+    readonly observedAtMs: number;
+    readonly bids: readonly (readonly [number, number])[];
+    readonly asks: readonly (readonly [number, number])[];
+  } | null;
+  readonly candles: WorkspaceFeed<WorkspacePerpCandle> | null;
+}
+
+export interface WorkspaceEquityQuote {
+  readonly symbol: string;
+  readonly side: 'buy' | 'sell';
+  readonly mint: string;
+  readonly assetDecimals: number;
+  readonly inputAtoms: string;
+  readonly outputAtoms: string;
+  readonly router: string | null;
+  readonly observedAtMs: number;
+}
