@@ -33,6 +33,7 @@ const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
 const PHOENIX = 'https://perp-api.phoenix.trade';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
+const ONDO_METADATA = 'https://api.gm.ondo.finance/v1/assets/all/metadata';
 const HOUR_MS = 3_600_000;
 const ET = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -183,7 +184,24 @@ function equity(value: unknown): WorkspaceEquity | null {
     return network && address ? [{ network, address }] : [];
   });
   return { symbol, name, underlyingSymbol, issuerHalted: row.isTradingHalted === true || trading.isTradingHalted === true,
-    issuerSession: string(trading.currentPeriod), deployments };
+    issuerSession: string(trading.currentPeriod), classification: string(row.assetClass), deployments };
+}
+
+function ondoAsset(value: unknown): WorkspaceEquity | null {
+  const row = record(value);
+  const symbol = string(row.symbol);
+  const underlyingSymbol = string(row.ticker);
+  const name = string(row.displayName) ?? string(row.underlyingName);
+  if (!symbol || !underlyingSymbol || !name) return null;
+  const tags = record(row.tags);
+  const deployments = array(row.addresses).flatMap((entry) => {
+    const address = record(entry);
+    const network = string(address.networkChainId);
+    const id = string(address.address);
+    return network && id && /^(?:0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(id) ? [{ network, address: id }] : [];
+  });
+  return { symbol, underlyingSymbol, name, issuerHalted: null, issuerSession: null,
+    classification: string(tags.instrumentType) ?? string(tags.assetClass), deployments };
 }
 
 function perp(value: unknown): WorkspacePerp | null {
@@ -269,6 +287,7 @@ export function createMarketWorkspace(clock: () => number) {
   const cache = new Map<string, { expiresAt: number; response: Promise<{ observedAtMs: number; body: string }> }>();
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
   const newsKey = process.env.NARYX_BENZINGA_NEWS_API_KEY?.trim();
+  const ondoKey = process.env.NARYX_ONDO_DATA_API_KEY?.trim();
 
   function fetchRead(url: string, ttlMs: number, body?: string) {
     const key = body === undefined ? url : `${url}\n${body}`;
@@ -277,6 +296,7 @@ export function createMarketWorkspace(clock: () => number) {
     if (cached && cached.expiresAt > before) return cached.response;
     const headers: Record<string, string> = { Accept: 'application/json, text/calendar, application/rss+xml, application/xml' };
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
+    if (url === ONDO_METADATA && ondoKey) headers['x-api-key'] = ondoKey;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
@@ -327,6 +347,13 @@ export function createMarketWorkspace(clock: () => number) {
   return {
     perps,
     equities,
+    async ondoEquities(): Promise<WorkspaceFeed<WorkspaceEquity> | null> {
+      if (!ondoKey) return null;
+      const data = await fetchRead(ONDO_METADATA, 300_000);
+      const rows: unknown = JSON.parse(data.body);
+      if (!Array.isArray(rows)) throw new Error('Ondo asset catalogue unavailable');
+      return { source: 'Ondo', observedAtMs: data.observedAtMs, entries: rows.flatMap((value) => ondoAsset(value) ?? []) };
+    },
     async options(currency: string, page: number): Promise<WorkspaceFeed<WorkspaceOption> & { pages: number }> {
       const data = await fetchRead(`${DERIVE}get_all_instruments`, 90_000, JSON.stringify({ instrument_type: 'option', expired: false,
         currency: currency || null, page, page_size: 100 }));

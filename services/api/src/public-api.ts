@@ -985,6 +985,10 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });
     }
+    if (path === '/v1/workspace/ondo') {
+      onlyParams(url, []);
+      return workspace.ondoEquities().then((feed) => ({ feed })).catch(() => { throw new RequestError(503, 'ONDO_UNAVAILABLE', 'The Ondo catalogue is unavailable.'); });
+    }
     if (path === '/v1/workspace/official-publications') {
       onlyParams(url, []);
       return workspace.officialPublications();

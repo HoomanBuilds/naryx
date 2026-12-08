@@ -42,7 +42,12 @@ function EquityQuote({ asset, baseUrl }: { asset: WorkspaceEquity; baseUrl: stri
 }
 
 export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
-  const { data, loading, error } = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity>>(baseUrl, "/v1/workspace/equities", 90_000);
+  const [issuer, setIssuer] = useState<"xStocks" | "Ondo">("xStocks");
+  const isOndo = issuer === "Ondo";
+  const xstocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity>>(baseUrl, isOndo ? null : "/v1/workspace/equities", 90_000);
+  const ondo = useMarketWorkspace<{ feed: WorkspaceFeed<WorkspaceEquity> | null }>(baseUrl, isOndo ? "/v1/workspace/ondo" : null, 120_000);
+  const { loading, error } = isOndo ? ondo : xstocks;
+  const data = isOndo ? ondo.data?.feed : xstocks.data;
   const [input, setInput] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<string | null>(null);
@@ -53,19 +58,32 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
   const detail = assets.find((asset) => asset.symbol === selected);
 
   return <section className={styles.panel} aria-labelledby="equities-title">
-    <div className={styles.panelHead}><h2 id="equities-title">Tokenized stocks and ETFs</h2><span>xStocks / Market discovery</span></div>
+    <div className={styles.panelHead}><h2 id="equities-title">Tokenized stocks and ETFs</h2><span>{issuer} / Market discovery</span></div>
     <div className={styles.catalogueTools}>
+      <label className={styles.field}>Issuer <select value={issuer} onChange={(event) => { setIssuer(event.target.value === "Ondo" ? "Ondo" : "xStocks"); setLimit(PAGE_SIZE); setSelected(null); }}>
+        <option value="xStocks">xStocks</option><option value="Ondo">Ondo</option>
+      </select></label>
       <label className={styles.field}>Search equities <input value={input} maxLength={100} onChange={(e) => { setInput(e.target.value); setLimit(PAGE_SIZE); }} placeholder="Company or ticker" /></label>
     </div>
-    {loading ? <p className={styles.notice} role="status">Loading the xStocks catalogue</p> : null}
+    {loading ? <p className={styles.notice} role="status">Loading the {issuer} catalogue</p> : null}
     {error ? <p className={styles.notice} role="status">{error}{data ? ". Showing the last available catalogue." : ""}</p> : null}
-    {!loading && !error && assets.length === 0 ? <p className={styles.notice}>No matching xStocks instruments.</p> : null}
+    {data && assets.length === 0 ? <p className={styles.notice}>No matching {issuer} instruments.</p> : null}
+    {isOndo && ondo.data?.feed === null ? <p className={styles.notice}>The Ondo catalogue requires issuer data access. <a href="https://ondo.finance/global-markets" target="_blank" rel="noreferrer">View Ondo Global Markets</a></p> : null}
     {data ? <p className={styles.caption}>{assets.length.toLocaleString()} instruments / Observed {new Date(data.observedAtMs).toLocaleString()}</p> : null}
-    {detail ? <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} /> : null}
+    {detail ? isOndo ? <div className={styles.equityDetail}>
+      <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
+      <dl className={styles.stats}><div><dt>Underlying</dt><dd>{detail.underlyingSymbol}</dd></div>
+        <div><dt>Instrument</dt><dd>{detail.classification ?? "Unclassified"}</dd></div></dl>
+      <details className={styles.rules}><summary>Issuer-listed token addresses</summary>
+        {detail.deployments.length ? <ul>{detail.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
+          : <p>No addresses published.</p>}
+      </details>
+      <p className={styles.caption}>Issuer catalogue data. A qualified trading route is unavailable.</p>
+    </div> : <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} /> : null}
     <div className={styles.catalogueRows}>{assets.slice(0, limit).map((asset) => (
       <button type="button" key={asset.symbol} aria-pressed={asset.symbol === selected} onClick={() => setSelected(asset.symbol)}>
         <strong>{asset.symbol} <small>{asset.name}</small></strong>
-        <small>{asset.issuerHalted ? "Issuer halted" : asset.issuerSession ?? "Issuer session unavailable"}</small>
+        <small>{isOndo ? asset.classification ?? "Issuer metadata" : asset.issuerHalted ? "Issuer halted" : asset.issuerSession ?? "Issuer session unavailable"}</small>
         <small>{asset.deployments.map((deployment) => deployment.network).join(", ") || "Network unavailable"}</small>
       </button>
     ))}</div>
