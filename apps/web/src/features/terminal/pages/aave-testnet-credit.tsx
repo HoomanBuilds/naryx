@@ -8,6 +8,7 @@ import { useConfig } from "wagmi";
 import { getConnection, getPublicClient } from "wagmi/actions";
 import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
+import { AaveLoanTransition } from "./aave-loan-transition";
 import styles from "./market-workspace.module.css";
 
 const MARKET = AAVE_BASE_SEPOLIA;
@@ -147,5 +148,6 @@ function LoanControls({ client, owner }: { client: PublicClient | undefined; own
     {pending ? <a className={styles.eventLink} href={`https://sepolia.basescan.org/tx/${pending}`} target="_blank" rel="noreferrer">View pending transaction</a> : null}
     {pending === null && confirmed ? <a className={styles.eventLink} href={`https://sepolia.basescan.org/tx/${confirmed}`} target="_blank" rel="noreferrer">View confirmed transaction</a> : null}
     <p className={styles.caption}>Supply Base Sepolia WETH and use the Aave test-USDC reserve. The pool enforces its own borrowing, collateral, and liquidation rules.</p>
+    <AaveLoanTransition client={client} owner={owner} position={loan.isError ? undefined : data} refresh={loan.refetch} />
   </>;
 }

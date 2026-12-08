@@ -143,8 +143,8 @@ export {
   verifySealedAuctionResult,
   verifySelectiveDisclosure,
 } from '@naryx/protocol-types';
-export { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, aaveSepoliaLoanTransaction,
-  type AaveSepoliaAction } from './aave-base-sepolia.js';
+export { AAVE_BASE_SEPOLIA, AAVE_POOL_ABI, AAVE_PROVIDER_ABI, AAVE_RESERVE_ABI, AAVE_TRANSITION_ABI,
+  aaveSepoliaLoanTransaction, aaveTransitionTransaction, type AaveSepoliaAction, type AaveTransitionLimits } from './aave-base-sepolia.js';
 export {
   stressPortfolio,
   type AssetRef,

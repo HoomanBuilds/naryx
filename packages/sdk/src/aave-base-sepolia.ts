@@ -21,6 +21,27 @@ export const AAVE_POOL_ABI = parseAbi([
   'function withdraw(address asset, uint256 amount, address to) returns (uint256)',
 ]);
 
+export const AAVE_TRANSITION_ABI = parseAbi([
+  'function execute((uint128 repayAtoms,uint128 releaseAtoms,uint128 minimumCashAtoms,uint128 minimumSuppliedAtoms,uint128 maximumDebtAtoms,uint128 minimumHealth,uint64 deadline) limits)',
+  'event TransitionSettled(address indexed owner, uint256 repaid, uint256 released, uint256 cashAfter, uint256 suppliedAfter, uint256 variableDebtAfter, uint256 healthAfter)',
+]);
+
+export type AaveTransitionLimits = {
+  repayAtoms: bigint;
+  releaseAtoms: bigint;
+  minimumCashAtoms: bigint;
+  minimumSuppliedAtoms: bigint;
+  maximumDebtAtoms: bigint;
+  minimumHealth: bigint;
+  deadline: bigint;
+};
+
+export function aaveTransitionTransaction(to: Address, limits: AaveTransitionLimits) {
+  if (Object.values(limits).some((value) => value < 0n || value >= (1n << 128n)) || limits.deadline >= (1n << 64n)
+    || limits.repayAtoms === 0n || limits.minimumHealth < 10n ** 18n) throw new Error('Invalid Aave transition limits.');
+  return { to, data: encodeFunctionData({ abi: AAVE_TRANSITION_ABI, functionName: 'execute', args: [limits] }), value: '0' } as const;
+}
+
 export type AaveSepoliaAction = 'supply' | 'borrow' | 'repay' | 'withdraw';
 
 export function aaveSepoliaLoanTransaction(action: AaveSepoliaAction, owner: Address, amount: bigint, approve: boolean) {
