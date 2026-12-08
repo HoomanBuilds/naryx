@@ -30,6 +30,8 @@ const COLLATERAL = "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 const BUDGET = "ComputeBudget111111111111111111111111111111";
+const DEFAULT_UNITS = 400_000;
+const HEAVY_UNITS = 1_400_000;
 const SYSTEM = "11111111111111111111111111111111";
 const DIRECTIONS = { buyYes: 0, buyNo: 1, sellYes: 2, sellNo: 3 } as const;
 const SWAP = [248, 198, 158, 145, 225, 117, 135, 200];
@@ -56,7 +58,7 @@ export async function getOutcomeQuote(base: string, order: { market: string; own
   return quote;
 }
 
-function reviewPredictEnvelope(quote: PredictTransaction) {
+function reviewPredictEnvelope(quote: PredictTransaction, units: number) {
   if (!quote.transaction || Date.now() >= quote.expiresAtMs) throw new Error("Get a fresh quote before signing.");
   const bytes = Uint8Array.from(atob(quote.transaction), (character) => character.charCodeAt(0));
   if (bytes.length > 1232) throw new Error("Unexpected Devnet transaction size.");
@@ -68,6 +70,7 @@ function reviewPredictEnvelope(quote: PredictTransaction) {
   const [budget, collateralAta, yesAta, noAta, action] = message.instructions;
   const key = (index: number | undefined) => index === undefined ? undefined : message.staticAccounts[index];
   if (!budget || key(budget.programAddressIndex) !== BUDGET || budget.data?.[0] !== 2 || budget.data.length !== 5
+    || new DataView(budget.data.buffer, budget.data.byteOffset, budget.data.byteLength).getUint32(1, true) !== units
     || (budget.accountIndices?.length ?? 0) !== 0 || !action || key(action.programAddressIndex) !== PROGRAM) {
     throw new Error("Unexpected programs in the prediction transaction.");
   }
@@ -87,7 +90,7 @@ function reviewPredictEnvelope(quote: PredictTransaction) {
 }
 
 export function reviewOutcomeTransaction(quote: OutcomeQuote): Uint8Array {
-  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote);
+  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote, HEAVY_UNITS);
   const kind = quote.action;
   const claim = kind === "claim";
   if (!accounts || !data || accounts.length !== (claim ? 10 : 12) || accounts[0] !== quote.owner || accounts[1] !== quote.market
@@ -119,7 +122,7 @@ export async function getLiquidityQuote(base: string, order: { market: string; o
 }
 
 export async function reviewLiquidityTransaction(quote: LiquidityQuote) {
-  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote);
+  const { bytes, accounts, data, atas } = reviewPredictEnvelope(quote, quote.action === "redeemPair" ? DEFAULT_UNITS : HEAVY_UNITS);
   const encode = getAddressEncoder();
   const marketSeed = encode.encode(address(quote.market));
   const ownerSeed = encode.encode(address(quote.owner));

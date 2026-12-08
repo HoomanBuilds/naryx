@@ -202,7 +202,8 @@ export function createPredictDevnetAdapter(options: {
         : action === 'withdraw' ? predict.ix.withdrawLiquidity({ ...params, sharesToBurn: amount })
           : action === 'redeemPair' ? predict.ix.redeemPair({ ...params, amount }) : predict.ix.claimLpResiduals(params));
       const block = await connection.getLatestBlockhash({ commitment: 'confirmed', minContextSlot: before.context.slot });
-      const instructions = [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }),
+      const units = action === 'redeemPair' ? CU.DEFAULT : CU.HEAVY;
+      const instructions = [ComputeBudgetProgram.setComputeUnitLimit({ units }),
         ...mints.map((mint, index) => createAssociatedTokenAccountIdempotentInstruction(owner, addresses[index]!, owner, mint)), ix];
       const tx = new VersionedTransaction(new TransactionMessage({ payerKey: owner, recentBlockhash: block.blockhash, instructions }).compileToV0Message());
       const simulation = await connection.simulateTransaction(tx, { sigVerify: false, commitment: 'confirmed', minContextSlot: before.context.slot,
@@ -244,7 +245,7 @@ export function createPredictDevnetAdapter(options: {
       const setup = mints.map((mint, index) => createAssociatedTokenAccountIdempotentInstruction(owner, addresses[index]!, owner, mint));
       function transaction(action: TransactionInstruction) {
         return new VersionedTransaction(new TransactionMessage({ payerKey: owner, recentBlockhash: block.blockhash,
-          instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }), ...setup, action],
+          instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY }), ...setup, action],
         }).compileToV0Message());
       }
       const action = (minOutput: bigint, claimAmount?: bigint) => input.action === 'claim'
