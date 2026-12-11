@@ -99,6 +99,8 @@ export function EventTriggerActions({ eventId, market, releaseAtMs }: { eventId:
   const [deadlineHours, setDeadlineHours] = useState("24");
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => { if (status === null) return; const timer = window.setTimeout(() => setStatus(null), 6_000); return () => window.clearTimeout(timer); }, [status]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(interval); }, []);
 
   const askMicros = /^(?:[1-9]|[1-9]\d)$/.test(ask) ? Number(ask) * 10_000 : null;
   const feeMicros = /^(?:0|[1-9]\d{0,4})$/.test(fee) ? Number(fee) * 10_000 : null;
@@ -108,7 +110,7 @@ export function EventTriggerActions({ eventId, market, releaseAtMs }: { eventId:
   const valid = trigger !== null && feeMicros !== null && hours !== null && authorizations.length < LIMIT;
 
   const stale = kind === "yes-ask" && market.buyYesMicros !== null && askMicros !== null && market.buyYesMicros <= askMicros;
-  const expired = trigger !== null && trigger.kind === "release-time" && Date.now() >= trigger.dueAtMs;
+  const expired = trigger !== null && trigger.kind === "release-time" && now >= trigger.dueAtMs;
   const id = `${eventId}:${market.id}:${kind}`;
 
   return <details className={styles.rules}>
@@ -142,7 +144,7 @@ export function EventTriggerActions({ eventId, market, releaseAtMs }: { eventId:
       <thead><tr><th>Outcome</th><th>Trigger</th><th>Opens</th><th>Fee cap</th><th>Status</th><th aria-label="Revoke" /></tr></thead>
       <tbody>{authorizations.map((row) => {
         const rowStale = row.trigger.kind === "yes-ask" && market.buyYesMicros !== null && market.buyYesMicros <= row.trigger.maxMicros;
-        const rowExpired = Date.now() >= row.deadlineMs || (row.trigger.kind === "release-time" && Date.now() >= row.trigger.dueAtMs);
+        const rowExpired = now >= row.deadlineMs || (row.trigger.kind === "release-time" && now >= row.trigger.dueAtMs);
         return <tr key={row.id}>
           <td title={row.id}>{row.title}</td>
           <td>{row.trigger.kind === "yes-ask" ? `YES <= ${money(row.trigger.maxMicros)}` : `At ${new Date(row.trigger.dueAtMs).toLocaleString()}`}</td>

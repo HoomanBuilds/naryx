@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NaryxApiError, NaryxClient, stressPortfolio, type NormalizedPosition, type WorkspaceFeed,
   type WorkspaceOption, type WorkspaceOptionTicker } from "@naryx/sdk";
 import { parseUnits } from "viem";
@@ -104,9 +104,11 @@ function ProtectionPlanner({ baseUrl, group, result, scenario, reductionPercent 
         : left.expiresAtMs - right.expiresAtMs || left.id.localeCompare(right.id);
     });
   const chosenPut = puts.find((option) => option.id === putId) ?? puts[0] ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 5_000); return () => window.clearInterval(interval); }, []);
   const tickerFeed = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl,
     chosenPut ? `/v1/workspace/options/${encodeURIComponent(chosenPut.id)}?network=testnet` : null, 20_000);
-  const premium = !tickerFeed.error && tickerFeed.data && Date.now() - tickerFeed.data.observedAtMs <= 45_000
+  const premium = !tickerFeed.error && tickerFeed.data && now - tickerFeed.data.observedAtMs <= 45_000
     ? protectionPriceAtoms(tickerFeed.data.ask) : null;
   const askSize = tickerFeed.data ? protectionPriceAtoms(tickerFeed.data.askSize) : null;
   const sizeAtoms = protectionPriceAtoms(putSize);
