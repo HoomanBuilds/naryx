@@ -15,6 +15,7 @@ import { EventOddsChart } from "./event-odds-chart";
 import { MAX_WATCHED_EVENTS, updateEventWatchlist, useEventWatchlist } from "./event-watchlist";
 import { PredictDevnetTrading, PredictEventProtection } from "./predict-devnet-trading";
 import { EventAlertControls } from "./prediction-alerts";
+import { EventTriggerActions } from "./event-trigger-actions";
 import { PortfolioProtectionScenario } from "./portfolio-event-context";
 import { useMarketWorkspace } from "./use-market-workspace";
 import layout from "./pages.module.css";
@@ -158,7 +159,7 @@ function RecordedSellEstimate({ depth }: { depth: WorkspaceOutcomeDepth | null }
   </aside>;
 }
 
-function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; eventId: string; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
+function OutcomeDetail({ baseUrl, item, eventId, releaseAtMs, perpSymbol, newsSymbol, macro }: { baseUrl: string | null; item: WorkspaceOutcomeMarket; eventId: string; releaseAtMs: number | null; perpSymbol: string | null; newsSymbol: string | null; macro: boolean }) {
   const { data, error } = useMarketWorkspace<MarketDetail>(baseUrl, `/v1/workspace/markets/${encodeURIComponent(item.id)}`, 18_000);
   const token = data?.historyToken;
   const history = useMarketWorkspace<WorkspaceFeed<WorkspaceOutcomeObservation>>(baseUrl, token ? `/v1/workspace/odds-history/${token}` : null, 120_000);
@@ -196,6 +197,7 @@ function OutcomeDetail({ baseUrl, item, eventId, perpSymbol, newsSymbol, macro }
             <p>{market.rules ?? "The provider has not published rules for this outcome."}</p>
           </details>
           {replayAt === null ? <EventAlertControls id={market.id} title={market.title} releaseAtMs={null} eventId={eventId} /> : null}
+          {replayAt === null ? <EventTriggerActions eventId={eventId} market={market} releaseAtMs={releaseAtMs} /> : null}
         </section>
         <section className={styles.panel}>
           <div className={styles.panelHead}><h2>{replayAt === null ? "Order book" : "Recorded order book"}</h2>
@@ -245,7 +247,7 @@ function EventDetail({ baseUrl, event, perpSymbol, newsSymbol, initialOutcome }:
         <label className={styles.marketSelect}>Outcome <select value={market.id} onChange={(e) => select(e.target.value)}>
           {event.markets.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
         </select></label>
-        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} eventId={event.id} perpSymbol={perpSymbol} newsSymbol={newsSymbol} macro={event.category === "economics"} />
+        <OutcomeDetail key={market.id} baseUrl={baseUrl} item={market} eventId={event.id} releaseAtMs={event.releaseAtMs ?? null} perpSymbol={perpSymbol} newsSymbol={newsSymbol} macro={event.category === "economics"} />
       </> : selectedId !== null ? <div className={styles.actionRow}><span>The requested outcome is unavailable.</span><button type="button" onClick={() => select(null)}>Browse outcomes</button></div> : <>
         <p className={styles.notice}>This is a scheduled release. The source provides its confirmed schedule and publication.</p>
         {event.releaseAtMs !== null ? <EventAlertControls id={event.id} title={event.title} releaseAtMs={event.releaseAtMs} eventId={event.id} {...(series ? { series } : {})} /> : null}
