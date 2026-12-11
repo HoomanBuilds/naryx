@@ -1874,6 +1874,7 @@ export type {
   WorkspaceOption,
   WorkspaceOptionTicker,
   WorkspaceHeadline,
+  WorkspaceLogo,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
   WorkspaceOutcomeObservation,

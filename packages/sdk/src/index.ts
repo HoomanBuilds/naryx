@@ -191,7 +191,7 @@ export { readNativeCashPending, updateNativeCashPending, NATIVE_CASH_PENDING_LIM
   type NativeCashPendingTransaction } from './native-cash-pending.js';
 export type {
   WorkspaceEquity, WorkspaceEquityQuote, WorkspaceEvent, WorkspaceEventList, WorkspaceFeed, WorkspaceFundingMarket, WorkspaceHeadline,
-  WorkspaceOption, WorkspaceOptionTicker,
+  WorkspaceLogo, WorkspaceOption, WorkspaceOptionTicker,
   WorkspaceOutcomeDepth, WorkspaceOutcomeMarket, WorkspaceOutcomeObservation,
   WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext,
 } from '@naryx/protocol-types';

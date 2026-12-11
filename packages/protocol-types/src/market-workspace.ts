@@ -87,6 +87,13 @@ export interface WorkspacePerp {
   readonly venueStatus: string;
   readonly marketAccount: string;
   readonly earnings: readonly { date: string; session: 'amc' | 'bmo' | null }[];
+  readonly iconUrl?: string | null;
+}
+
+export interface WorkspaceLogo {
+  readonly symbol: string;
+  readonly url: string;
+  readonly source: 'Phoenix' | 'Base Tokenized Stocks API' | 'xStocks';
 }
 
 export interface WorkspacePerpCandle {

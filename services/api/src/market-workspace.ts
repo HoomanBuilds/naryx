@@ -2,6 +2,7 @@ import type {
   WorkspaceDepthLevel,
   WorkspaceEquity,
   WorkspaceEquityQuote,
+  WorkspaceLogo,
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
@@ -68,6 +69,17 @@ function array(value: unknown): readonly unknown[] {
 
 function string(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+const LOGO_HOSTS = new Set(['phoenixcdn.trade', 'metadata.coinbase.com', 'xstocks-metadata.backed.fi']);
+
+function logoUrl(value: unknown): string | null {
+  const text = string(value);
+  if (!text || text.length > 512) return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' && LOGO_HOSTS.has(url.hostname) && !url.username && !url.password ? url.toString() : null;
+  } catch { return null; }
 }
 
 function time(value: unknown): number | null {
@@ -228,7 +240,7 @@ function equity(value: unknown): WorkspaceEquity | null {
   });
   return { symbol, name, underlyingSymbol, issuerHalted: row.isTradingHalted === true || trading.isTradingHalted === true,
     issuerSession: string(trading.currentPeriod), classification: string(row.assetClass),
-    iconUrl: string(row.logo), deployments };
+    iconUrl: logoUrl(row.logo), deployments };
 }
 
 function ondoAsset(value: unknown): WorkspaceEquity | null {
@@ -271,7 +283,7 @@ function baseCoinbaseStock(value: unknown): WorkspaceEquity | null {
     description: string(row.description),
     multiplier: finiteNumberString(row.multiplier),
     totalSupply: finiteNumberString(row.total_supply),
-    iconUrl: string(row.icon_url),
+    iconUrl: logoUrl(row.icon_url),
     isin: string(row.isin),
     adgmIsin: string(row.adgm_isin),
     pausedFeatures,
@@ -294,7 +306,8 @@ function perp(value: unknown): WorkspacePerp | null {
     return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, session }] : [];
   });
   return { symbol, marketAccount, name: string(row.displayName) ?? string(metadata.name) ?? symbol,
-    venueStatus: string(row.marketStatus) ?? 'unknown', assetClass: string(metadata.assetClass), earnings };
+    venueStatus: string(row.marketStatus) ?? 'unknown', assetClass: string(metadata.assetClass), earnings,
+    iconUrl: logoUrl(metadata.logoUri) };
 }
 
 function fundingMarket(value: unknown, now: number): WorkspaceFundingMarket | null {
@@ -478,33 +491,52 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     return { source: 'xStocks', observedAtMs, entries: [...assets.values()], complete };
   }
 
+  async function baseStocks(): Promise<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }> {
+    const assets = new Map<string, WorkspaceEquity>();
+    let observedAtMs = Number.POSITIVE_INFINITY;
+    let pageToken: string | null = null;
+    let complete = false;
+    for (let page = 0; page < BASE_TOKENIZED_STOCKS_MAX_PAGES; page += 1) {
+      const query = new URLSearchParams({ page_size: '500' });
+      if (pageToken !== null) query.set('page_token', pageToken);
+      const data = await fetchRead(`${BASE_TOKENIZED_STOCKS}?${query.toString()}`, 120_000);
+      observedAtMs = Math.min(observedAtMs, data.observedAtMs);
+      const payload = record(JSON.parse(data.body));
+      if (!Array.isArray(payload.tokens)) throw new Error('Base tokenized stocks unavailable');
+      for (const row of payload.tokens) {
+        const asset = baseCoinbaseStock(row);
+        if (asset) assets.set(asset.deployments[0]?.address.toLowerCase() ?? asset.symbol, asset);
+      }
+      const next = string(payload.next_page_token);
+      if (next === null) { complete = true; break; }
+      if (next === pageToken) throw new Error('Base tokenized stocks pagination did not advance');
+      pageToken = next;
+    }
+    return { source: 'Base Tokenized Stocks API', observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+      entries: [...assets.values()].sort((left, right) => left.symbol.localeCompare(right.symbol)), complete };
+  }
+
+  async function logos(): Promise<WorkspaceFeed<WorkspaceLogo>> {
+    const [phoenix, base, xstocks] = await Promise.allSettled([perps(), baseStocks(), equities()]);
+    const directory = new Map<string, WorkspaceLogo>();
+    const add = (symbol: string, url: string | null | undefined, source: WorkspaceLogo['source']) => {
+      const key = symbol.trim().toUpperCase();
+      if (url && /^[A-Z0-9.]{1,16}$/.test(key) && !directory.has(key)) directory.set(key, { symbol: key, url, source });
+    };
+    if (phoenix.status === 'fulfilled') for (const row of phoenix.value.entries) add(row.symbol, row.iconUrl, 'Phoenix');
+    if (base.status === 'fulfilled') for (const row of base.value.entries) { add(row.underlyingSymbol, row.iconUrl, 'Base Tokenized Stocks API'); add(row.symbol, row.iconUrl, 'Base Tokenized Stocks API'); }
+    if (xstocks.status === 'fulfilled') for (const row of xstocks.value.entries) { add(row.underlyingSymbol, row.iconUrl, 'xStocks'); add(row.symbol, row.iconUrl, 'xStocks'); }
+    const observed = [phoenix, base, xstocks].flatMap((result) => result.status === 'fulfilled' ? [result.value.observedAtMs] : []);
+    if (observed.length === 0) throw new Error('Logo sources unavailable');
+    return { source: 'Phoenix, Base Tokenized Stocks API, xStocks', observedAtMs: Math.min(...observed),
+      entries: [...directory.values()].sort((left, right) => left.symbol.localeCompare(right.symbol)) };
+  }
+
   return {
     perps,
     equities,
-    async baseStocks(): Promise<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }> {
-      const assets = new Map<string, WorkspaceEquity>();
-      let observedAtMs = Number.POSITIVE_INFINITY;
-      let pageToken: string | null = null;
-      let complete = false;
-      for (let page = 0; page < BASE_TOKENIZED_STOCKS_MAX_PAGES; page += 1) {
-        const query = new URLSearchParams({ page_size: '500' });
-        if (pageToken !== null) query.set('page_token', pageToken);
-        const data = await fetchRead(`${BASE_TOKENIZED_STOCKS}?${query.toString()}`, 120_000);
-        observedAtMs = Math.min(observedAtMs, data.observedAtMs);
-        const payload = record(JSON.parse(data.body));
-        if (!Array.isArray(payload.tokens)) throw new Error('Base tokenized stocks unavailable');
-        for (const row of payload.tokens) {
-          const asset = baseCoinbaseStock(row);
-          if (asset) assets.set(asset.deployments[0]?.address.toLowerCase() ?? asset.symbol, asset);
-        }
-        const next = string(payload.next_page_token);
-        if (next === null) { complete = true; break; }
-        if (next === pageToken) throw new Error('Base tokenized stocks pagination did not advance');
-        pageToken = next;
-      }
-      return { source: 'Base Tokenized Stocks API', observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
-        entries: [...assets.values()].sort((left, right) => left.symbol.localeCompare(right.symbol)), complete };
-    },
+    baseStocks,
+    logos,
     async ondoEquities(): Promise<WorkspaceFeed<WorkspaceEquity> | null> {
       if (!ondoKey) return null;
       const data = await fetchRead(ONDO_METADATA, 300_000);
