@@ -9,7 +9,19 @@ import styles from "./market-workspace.module.css";
 
 const PAGE_SIZE = 24;
 
-function EquityQuote({ asset, baseUrl }: { asset: WorkspaceEquity; baseUrl: string | null }) {
+function EquityLiveContext({ asset, source, observedAtMs }: { asset: WorkspaceEquity; source: string | null; observedAtMs: number | null }) {
+  const status = asset.issuerHalted === null ? "Unavailable" : asset.issuerHalted ? "Issuer halted" : "Not halted by issuer";
+  return <dl className={styles.stats}>
+    <div><dt>Underlying</dt><dd>{asset.underlyingSymbol}</dd></div>
+    <div><dt>Classification</dt><dd>{asset.classification ?? "Unclassified"}</dd></div>
+    <div><dt>Issuer session</dt><dd>{asset.issuerSession ?? "Unavailable"}</dd></div>
+    <div><dt>Issuer status</dt><dd>{status}</dd></div>
+    <div><dt>Networks</dt><dd>{asset.deployments.map((deployment) => deployment.network).join(", ") || "Unavailable"}</dd></div>
+    <div><dt>Catalogue</dt><dd>{source ?? "Unavailable"}{observedAtMs !== null ? ` / ${new Date(observedAtMs).toLocaleString()}` : ""}</dd></div>
+  </dl>;
+}
+
+function EquityQuote({ asset, baseUrl, source, observedAtMs }: { asset: WorkspaceEquity; baseUrl: string | null; source: string | null; observedAtMs: number | null }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [size, setSize] = useState("25");
   const [request, setRequest] = useState<string | null>(null);
@@ -19,6 +31,11 @@ function EquityQuote({ asset, baseUrl }: { asset: WorkspaceEquity; baseUrl: stri
 
   return <div className={styles.equityDetail}>
     <div className={styles.panelHead}><h2>{asset.symbol} / {asset.name}</h2><Link href={`/events?symbol=${encodeURIComponent(asset.underlyingSymbol)}`}>Related events</Link></div>
+    <EquityLiveContext asset={asset} source={source} observedAtMs={observedAtMs} />
+    <details className={styles.rules}><summary>Issuer-listed token addresses</summary>
+      {asset.deployments.length ? <ul>{asset.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
+        : <p>No addresses published.</p>}
+    </details>
     <form className={styles.predictControls} onSubmit={(e) => {
       e.preventDefault();
       if (valid && supported) setRequest(`/v1/workspace/equities/${encodeURIComponent(asset.symbol)}/quote?${new URLSearchParams({ side, size })}`);
@@ -73,14 +90,13 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
     {!isOndo && xstocks.data?.complete === false ? <p className={styles.caption}>Showing a partial issuer catalogue.</p> : null}
     {detail ? isOndo ? <div className={styles.equityDetail}>
       <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
-      <dl className={styles.stats}><div><dt>Underlying</dt><dd>{detail.underlyingSymbol}</dd></div>
-        <div><dt>Instrument</dt><dd>{detail.classification ?? "Unclassified"}</dd></div></dl>
+      <EquityLiveContext asset={detail} source={ondo.data?.feed?.source ?? null} observedAtMs={ondo.data?.feed?.observedAtMs ?? null} />
       <details className={styles.rules}><summary>Issuer-listed token addresses</summary>
         {detail.deployments.length ? <ul>{detail.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
           : <p>No addresses published.</p>}
       </details>
       <p className={styles.caption}>Issuer catalogue data. A qualified trading route is unavailable.</p>
-    </div> : <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} /> : null}
+    </div> : <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} source={xstocks.data?.source ?? null} observedAtMs={xstocks.data?.observedAtMs ?? null} /> : null}
     <div className={styles.catalogueRows}>{assets.slice(0, limit).map((asset) => (
       <button type="button" key={asset.symbol} aria-pressed={asset.symbol === selected} onClick={() => setSelected(asset.symbol)}>
         <strong>{asset.symbol} <small>{asset.name}</small></strong>
