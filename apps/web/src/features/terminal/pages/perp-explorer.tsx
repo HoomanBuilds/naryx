@@ -1,5 +1,6 @@
 "use client";
 
+import { InstrumentLogo } from "@/features/brand/instrument-logo";
 import type { WorkspaceFeed, WorkspacePerp, WorkspacePerpContext } from "@naryx/sdk";
 import Link from "next/link";
 import { useState } from "react";
@@ -51,7 +52,7 @@ export function PerpExplorer({ baseUrl }: { baseUrl: string | null }) {
     {catalogue.error || details.error ? <p className={styles.notice}>Phoenix market data is unavailable or stale.</p> : null}
     {market ? <div className={styles.marketContext}>
       <div className={styles.detailMain}>
-        <dl className={styles.stats}><div><dt>Market</dt><dd>{market.symbol}</dd></div>
+        <dl className={styles.stats}><div><dt>Market</dt><dd><InstrumentLogo key={market.symbol} symbol={market.symbol} url={market.iconUrl ?? null} size={18} /> {market.symbol}</dd></div>
           <div><dt>Venue status</dt><dd>{market.venueStatus}</dd></div><div><dt>Class</dt><dd>{market.assetClass ?? "Unclassified"}</dd></div></dl>
         {candles && candles.entries.length ? <EventOddsChart observations={[]} candles={candles.entries} />
           : <p className={styles.notice}>No finalized Phoenix candles in this window.</p>}

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AssetIcon, ChainIcon, chainOf } from "@/features/brand/chain-icons";
+import { ChainIcon, chainOf } from "@/features/brand/chain-icons";
+import { InstrumentLogo } from "@/features/brand/instrument-logo";
 import type { PublicPackageMarket } from "../public-market-feed";
 import { packageMarketChainName, packageMarketName, packageMarketUnderlying, packageMarketVariant } from "../market-label";
 import styles from "./pro.module.css";
@@ -108,7 +109,7 @@ export function MarketSwitcher({
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(market)}
                   >
-                    <AssetIcon symbol={packageMarketUnderlying(market)} size={20} />
+                    <InstrumentLogo symbol={packageMarketUnderlying(market)} size={20} />
                     <span className={styles.marketSwitcherOptionText}>
                       <strong>{packageMarketName(market)}</strong>
                       <small>{marketChain?.name ?? "Other chain"}{variant ? ` / ${variant}` : ""}{market.halted ? " / Halted" : ""}</small>

@@ -9,6 +9,7 @@ import { usePublicPackageMarkets, usePublicPackageOpportunities, usePublicSeries
 import { useTerminal } from "../shell/terminal-context";
 import type { WorkspaceEquity, WorkspaceEventList, WorkspaceFeed, WorkspaceFundingMarket, WorkspaceOption, WorkspacePerp } from "@naryx/sdk";
 import { marketAssetLabel } from "../market-label";
+import { InstrumentLogo } from "@/features/brand/instrument-logo";
 import { useMarketWorkspace } from "./use-market-workspace";
 import { packageMarketName, packageMarketVariant } from "../market-label";
 import { chainOf } from "@/features/brand/chain-icons";
@@ -99,7 +100,7 @@ function human(value: string | null): string {
   return value === null ? "Not published" : value.replaceAll("_", " ").replaceAll("-", " ");
 }
 
-type CrossHit = { id: string; label: string; detail: string; href: string; source: string };
+type CrossHit = { id: string; symbol: string; iconUrl: string | null; label: string; detail: string; href: string; source: string };
 
 function CrossMarketSearch({ baseUrl }: { baseUrl: string | null }) {
   const [term, setTerm] = useState("");
@@ -119,37 +120,37 @@ function CrossMarketSearch({ baseUrl }: { baseUrl: string | null }) {
   if (enabled) {
     for (const asset of baseStocks.data?.entries ?? []) {
       if (matches(asset.symbol) || matches(asset.name) || matches(asset.underlyingSymbol)) hits.push({
-        id: `base:${asset.symbol}`, label: `${asset.symbol} / ${asset.name}`, detail: "Base B20 tokenized stock",
+        id: `base:${asset.symbol}`, symbol: asset.underlyingSymbol, iconUrl: asset.iconUrl ?? null, label: `${asset.symbol} / ${asset.name}`, detail: "Base B20 tokenized stock",
         href: `/markets?view=equities&issuer=Base&symbol=${encodeURIComponent(asset.symbol)}`, source: baseStocks.data?.source ?? "Base",
       });
     }
     for (const asset of xstocks.data?.entries ?? []) {
       if (matches(asset.symbol) || matches(asset.name) || matches(asset.underlyingSymbol)) hits.push({
-        id: `xstocks:${asset.symbol}`, label: `${asset.symbol} / ${asset.name}`, detail: "xStocks tokenized stock",
+        id: `xstocks:${asset.symbol}`, symbol: asset.underlyingSymbol, iconUrl: asset.iconUrl ?? null, label: `${asset.symbol} / ${asset.name}`, detail: "xStocks tokenized stock",
         href: `/markets?view=equities&issuer=xStocks&symbol=${encodeURIComponent(asset.symbol)}`, source: xstocks.data?.source ?? "xStocks",
       });
     }
     for (const market of perps.data?.entries ?? []) {
       if (matches(market.symbol) || matches(market.name)) hits.push({
-        id: `perp:${market.symbol}`, label: `${market.symbol} / ${market.name}`, detail: `Phoenix perpetual (${market.assetClass ?? "unclassified"})`,
+        id: `perp:${market.symbol}`, symbol: market.symbol, iconUrl: market.iconUrl ?? null, label: `${market.symbol} / ${market.name}`, detail: `Phoenix perpetual (${market.assetClass ?? "unclassified"})`,
         href: "/markets?view=perps", source: perps.data?.source ?? "Phoenix",
       });
     }
     for (const market of rates.data?.entries ?? []) {
       if (matches(market.symbol) || matches(market.name) || matches(market.underlying)) hits.push({
-        id: `rate:${market.id}`, label: `${market.symbol} / ${market.name}`, detail: "Boros funding market",
+        id: `rate:${market.id}`, symbol: market.underlying ?? market.symbol, iconUrl: null, label: `${market.symbol} / ${market.name}`, detail: "Boros funding market",
         href: "/markets?view=rates", source: rates.data?.source ?? "Boros",
       });
     }
     for (const option of options.data?.entries ?? []) {
       if (matches(option.id) || matches(option.underlying)) hits.push({
-        id: `option:${option.id}`, label: option.id, detail: `Derive ${option.kind} option`,
+        id: `option:${option.id}`, symbol: option.underlying, iconUrl: null, label: option.id, detail: `Derive ${option.kind} option`,
         href: `/markets?view=options&currency=${encodeURIComponent(option.underlying)}`, source: options.data?.source ?? "Derive",
       });
     }
     for (const event of events.data?.predictions?.entries ?? []) {
       if (matches(event.title) || event.tags.some(matches)) hits.push({
-        id: `event:${event.id}`, label: event.title, detail: "Prediction event",
+        id: `event:${event.id}`, symbol: query, iconUrl: null, label: event.title, detail: "Prediction event",
         href: `/events?${new URLSearchParams({ query, event: event.id })}`, source: events.data?.predictions?.source ?? "Jupiter",
       });
     }
@@ -167,7 +168,7 @@ function CrossMarketSearch({ baseUrl }: { baseUrl: string | null }) {
     {hits.length > 0 ? <div className={styles.scroll}><table className={styles.table}>
       <thead><tr><th>Instrument</th><th>Type</th><th>Source</th><th aria-label="Open" /></tr></thead>
       <tbody>{hits.slice(0, 40).map((hit) => <tr key={hit.id}>
-        <td title={hit.id}>{hit.label}</td><td>{hit.detail}</td><td>{hit.source}</td>
+        <td title={hit.id}><InstrumentLogo symbol={hit.symbol} url={hit.iconUrl} size={16} /> {hit.label}</td><td>{hit.detail}</td><td>{hit.source}</td>
         <td><Link className={styles.ghost} href={hit.href}>Open</Link></td>
       </tr>)}</tbody>
     </table></div> : null}

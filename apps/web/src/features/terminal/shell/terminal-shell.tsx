@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { WalletProviders } from "@/features/wallet/wallet-providers";
+import { TerminalLogoDirectory } from "../logo-directory";
 import { EventAlertWatch } from "../pages/prediction-alerts";
 import { TerminalHeader } from "./terminal-header";
 import { TerminalProvider, type TerminalServiceConfig } from "./terminal-context";
@@ -16,13 +17,15 @@ export function TerminalShell({ config, children }: { config: TerminalServiceCon
   return (
     <WalletProviders>
       <TerminalProvider config={config}>
-        <div className={styles.shell}>
-          <TerminalHeader />
-          {children}
-          <TransactionWatch />
-          <EventAlertWatch />
-          <TransactionNotices />
-        </div>
+        <TerminalLogoDirectory>
+          <div className={styles.shell}>
+            <TerminalHeader />
+            {children}
+            <TransactionWatch />
+            <EventAlertWatch />
+            <TransactionNotices />
+          </div>
+        </TerminalLogoDirectory>
       </TerminalProvider>
     </WalletProviders>
   );
