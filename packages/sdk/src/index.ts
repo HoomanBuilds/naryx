@@ -198,3 +198,5 @@ export type {
 export { marketSession, newYorkClock, type MarketCalendar } from '@naryx/protocol-types';
 export { buildMarketUniverse, type MarketUniverseInput, type MarketUniverseRow, type UniverseClass } from './market-universe.js';
 export { realizedVolatility, touchCoverPremium, touchProbability } from './touch-probability.js';
+export { COVER_DIRECTION, COVER_QUOTE_TYPES, coverQuoteDigest, coverQuoteTypedData, coverWindow, priceCoverQuote, stockSymbol, type CoverQuote,
+  type CoverTouchDirection, type PriceCoverInput } from './stock-cover.js';
