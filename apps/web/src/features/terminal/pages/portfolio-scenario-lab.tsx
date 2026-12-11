@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { NaryxApiError, NaryxClient, stressPortfolio, type NormalizedPosition } from "@naryx/sdk";
+import { NaryxApiError, NaryxClient, stressPortfolio, type NormalizedPosition, type WorkspaceFeed,
+  type WorkspaceOption, type WorkspaceOptionTicker } from "@naryx/sdk";
+import { parseUnits } from "viem";
 import { formatAtomicAmount } from "../format";
-import type { PortfolioIntelligenceRow } from "./use-portfolio-intelligence";
+import { marketAssetLabel } from "../market-label";
+import type { PortfolioIntelligenceRow, PortfolioScenarioGroup } from "./use-portfolio-intelligence";
+import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./pages.module.css";
 
 const SIGNED_PERCENT = /^-?(?:0|[1-9][0-9]{0,2})$/;
@@ -42,6 +46,169 @@ function short(value: string): string {
   return value.length > 24 ? `${value.slice(0, 14)}...${value.slice(-7)}` : value;
 }
 
+type ListedProtectionOption = WorkspaceOption & { sizeIncrement?: string | null; maximumAmount?: string | null };
+
+function protectionPriceAtoms(value: string | null | undefined): bigint | null {
+  return value && /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/.test(value) ? parseUnits(value, 18) : null;
+}
+
+function markPriceAtoms18(position: NormalizedPosition): bigint | null {
+  const { quoteAtoms, baseAtoms, baseAsset, quoteAsset } = position.markPrice;
+  if (baseAtoms <= BigInt(0) || quoteAtoms < BigInt(0)) return null;
+  const exponent = 18 + baseAsset.decimals - quoteAsset.decimals;
+  return exponent >= 0
+    ? (quoteAtoms * BigInt(10) ** BigInt(exponent)) / baseAtoms
+    : quoteAtoms / (baseAtoms * BigInt(10) ** BigInt(-exponent));
+}
+
+function atoms36ToQuoteAtoms(value36: bigint, decimals: number, roundUp: boolean): bigint {
+  const shift = 36 - decimals;
+  if (shift >= 0) {
+    const divisor = BigInt(10) ** BigInt(shift);
+    return roundUp ? (value36 + divisor - BigInt(1)) / divisor : value36 / divisor;
+  }
+  return value36 * BigInt(10) ** BigInt(-shift);
+}
+
+function ProtectionPlanner({ baseUrl, group, result, scenario, reductionPercent }: {
+  baseUrl: string;
+  group: PortfolioScenarioGroup;
+  result: ReturnType<typeof stressPortfolio>;
+  scenario: Parameters<typeof stressPortfolio>[1];
+  reductionPercent: string;
+}) {
+  const [underlyingId, setUnderlyingId] = useState("");
+  const [putId, setPutId] = useState("");
+  const [putSize, setPutSize] = useState("1");
+  const effectiveUnderlyingId = group.underlyingIds.includes(underlyingId) ? underlyingId : group.underlyingIds[0] ?? "";
+  const ticker = marketAssetLabel(effectiveUnderlyingId || null).toUpperCase();
+  const underlyingPositions = group.positions.filter((position) => position.underlyingId === effectiveUnderlyingId);
+  const netQuantity = underlyingPositions.reduce((sum, position) => sum + position.quantityBaseAtoms, BigInt(0));
+  const representative = underlyingPositions.find((position) => position.quantityBaseAtoms > BigInt(0)) ?? underlyingPositions[0] ?? null;
+  const markAtoms = representative ? markPriceAtoms18(representative) : null;
+  const shockBps = scenario.priceShocksBps.find((shock) => shock.underlyingId === effectiveUnderlyingId)?.shockBps ?? BigInt(0);
+  const scenarioAtoms = markAtoms !== null && shockBps > BigInt(-10_000)
+    ? (markAtoms * (BigInt(10_000) + shockBps)) / BigInt(10_000) : null;
+  const validTicker = /^[A-Z0-9]{1,16}$/.test(ticker);
+  const options = useMarketWorkspace<WorkspaceFeed<ListedProtectionOption>>(baseUrl,
+    validTicker && netQuantity > BigInt(0)
+      ? `/v1/workspace/options?${new URLSearchParams({ currency: ticker, page: "1", network: "testnet" })}` : null, 90_000);
+  const puts = (options.data?.entries ?? [])
+    .filter((option) => option.kind === "put" && option.active && protectionPriceAtoms(option.strike) !== null)
+    .sort((left, right) => {
+      const leftDistance = protectionPriceAtoms(left.strike)! - (markAtoms ?? BigInt(0));
+      const rightDistance = protectionPriceAtoms(right.strike)! - (markAtoms ?? BigInt(0));
+      const byDistance = (leftDistance < BigInt(0) ? -leftDistance : leftDistance)
+        - (rightDistance < BigInt(0) ? -rightDistance : rightDistance);
+      return byDistance < BigInt(0) ? -1 : byDistance > BigInt(0) ? 1
+        : left.expiresAtMs - right.expiresAtMs || left.id.localeCompare(right.id);
+    });
+  const chosenPut = puts.find((option) => option.id === putId) ?? puts[0] ?? null;
+  const tickerFeed = useMarketWorkspace<WorkspaceOptionTicker>(baseUrl,
+    chosenPut ? `/v1/workspace/options/${encodeURIComponent(chosenPut.id)}?network=testnet` : null, 20_000);
+  const premium = !tickerFeed.error && tickerFeed.data && Date.now() - tickerFeed.data.observedAtMs <= 45_000
+    ? protectionPriceAtoms(tickerFeed.data.ask) : null;
+  const askSize = tickerFeed.data ? protectionPriceAtoms(tickerFeed.data.askSize) : null;
+  const sizeAtoms = protectionPriceAtoms(putSize);
+  const minimumAtoms = chosenPut ? protectionPriceAtoms(chosenPut.minimumAmount) : null;
+  const maximumAtoms = chosenPut ? protectionPriceAtoms(chosenPut.maximumAmount) : null;
+  const incrementAtoms = chosenPut ? protectionPriceAtoms(chosenPut.sizeIncrement) : null;
+  let putSizeError: string | null = null;
+  if (chosenPut) {
+    if (sizeAtoms === null || sizeAtoms <= BigInt(0)) putSizeError = "Enter a positive put size.";
+    else if (minimumAtoms !== null && sizeAtoms < minimumAtoms) putSizeError = `Minimum put size is ${chosenPut.minimumAmount}.`;
+    else if (maximumAtoms !== null && sizeAtoms > maximumAtoms) putSizeError = `Maximum put size is ${chosenPut.maximumAmount}.`;
+    else if (incrementAtoms !== null && incrementAtoms > BigInt(0) && sizeAtoms % incrementAtoms !== BigInt(0)) putSizeError = `Use put size increments of ${chosenPut.sizeIncrement}.`;
+    else if (premium === null || askSize === null) putSizeError = "A fresh ask with visible size is required.";
+    else if (sizeAtoms > askSize) putSizeError = `Only ${tickerFeed.data?.askSize} is visible at the best ask.`;
+  }
+  const strikeAtoms = chosenPut ? protectionPriceAtoms(chosenPut.strike) : null;
+  const payoutPerUnit = strikeAtoms !== null && scenarioAtoms !== null && strikeAtoms > scenarioAtoms
+    ? strikeAtoms - scenarioAtoms : BigInt(0);
+  const premium36 = premium !== null && sizeAtoms !== null && putSizeError === null ? sizeAtoms * premium : null;
+  const payout36 = chosenPut !== null && strikeAtoms !== null && scenarioAtoms !== null && sizeAtoms !== null && putSizeError === null
+    ? sizeAtoms * payoutPerUnit : null;
+  const accountingSymbol = marketAssetLabel(group.accountingAsset.assetId).toUpperCase();
+  const putCurrencyMatches = chosenPut !== null && chosenPut.quoteAsset.toUpperCase() === accountingSymbol;
+  const premiumQuoteAtoms = premium36 !== null && putCurrencyMatches
+    ? atoms36ToQuoteAtoms(premium36, group.accountingAsset.decimals, true) : null;
+  const payoutQuoteAtoms = payout36 !== null && putCurrencyMatches
+    ? atoms36ToQuoteAtoms(payout36, group.accountingAsset.decimals, false) : null;
+  const validReduction = WHOLE_PERCENT.test(reductionPercent) && reductionPercent !== "0";
+  const reducedLoss = (() => {
+    if (!validReduction) return null;
+    try {
+      const remainingBps = BigInt(10_000) - BigInt(reductionPercent) * BigInt(100);
+      const scaled = group.positions.flatMap((position) => {
+        const quantity = position.quantityBaseAtoms;
+        const absolute = quantity < BigInt(0) ? -quantity : quantity;
+        const remaining = (absolute * remainingBps) / BigInt(10_000);
+        const scaledQuantity = quantity < BigInt(0) ? -remaining : remaining;
+        return scaledQuantity === BigInt(0) ? [] : [{ ...position, quantityBaseAtoms: scaledQuantity }];
+      });
+      return stressPortfolio(scaled, scenario, group.accountingAsset).lossQuoteAtoms;
+    } catch { return null; }
+  })();
+  const symbol = marketAssetLabel(group.accountingAsset.assetId).toUpperCase() || "QUOTE";
+  const decimals = group.accountingAsset.decimals;
+  const amount = (atoms: bigint) => formatAtomicAmount(atoms, decimals, symbol);
+  const putAmount = (atoms36: bigint | null, roundUp = false) => atoms36 === null ? "Unavailable"
+    : putCurrencyMatches ? amount(atoms36ToQuoteAtoms(atoms36, decimals, roundUp))
+      : formatAtomicAmount(atoms36, 36, chosenPut?.quoteAsset ?? symbol);
+  return (
+    <div className={`${styles.cardBody} ${styles.lifecycleForm}`} aria-labelledby="protection-planner-title">
+      <div className={styles.subhead}>
+        <h3 id="protection-planner-title">Protection comparison</h3>
+        <p>Compare modeled responses to the same stress loss. This planner does not sign a hedge; reduction bounds are validated below and any option order needs a separate qualified execution route.</p>
+      </div>
+      <div className={styles.scenarioGrid}>
+        <label className={styles.field}>
+          <span>Stressed underlying</span>
+          <select value={effectiveUnderlyingId} onChange={(event) => { setUnderlyingId(event.target.value); setPutId(""); }}>
+            {group.underlyingIds.map((id) => <option key={id} value={id}>{marketAssetLabel(id).toUpperCase()}</option>)}
+          </select>
+        </label>
+        {chosenPut ? <label className={styles.field}>
+          <span>Testnet put</span>
+          <select value={chosenPut.id} onChange={(event) => setPutId(event.target.value)}>
+            {puts.map((option) => <option key={option.id} value={option.id}>{option.id}</option>)}
+          </select>
+        </label> : null}
+        <label className={styles.field}>
+          <span>Put size</span>
+          <input inputMode="decimal" value={putSize} disabled={chosenPut === null}
+            onChange={(event) => setPutSize(event.target.value)} aria-invalid={putSizeError !== null} />
+        </label>
+      </div>
+      {options.loading ? <p className={styles.caption}>Reading testnet put contracts for {ticker}.</p> : null}
+      {options.error ? <p className={styles.noticeError}>Testnet put contracts are unavailable or stale.</p> : null}
+      {!validTicker ? <p className={styles.caption}>No short Derive ticker can be derived for this underlying, so no put is compared.</p> : null}
+      {validTicker && netQuantity <= BigInt(0) ? <p className={styles.caption}>This underlying is net short or flat in the verified snapshot, so a long put is not compared as downside protection.</p> : null}
+      {validTicker && netQuantity > BigInt(0) && !options.loading && !options.error && puts.length === 0
+        ? <p className={styles.caption}>No active testnet put was returned for {ticker}.</p> : null}
+      {tickerFeed.error ? <p className={styles.noticeError}>The selected put ticker is unavailable.</p> : null}
+      {putSizeError ? <p className={styles.noticeError}>{putSizeError}</p> : null}
+      <div className={styles.scenarioResults}>
+        <div><span>No hedge modeled loss</span><strong>{amount(result.lossQuoteAtoms)}</strong></div>
+        <div><span>Reduce by {validReduction ? `${reductionPercent}%` : "selected %"} modeled loss</span><strong>{reducedLoss === null ? "Unavailable" : amount(reducedLoss)}</strong></div>
+        <div><span>Put premium at fresh ask</span><strong>{putAmount(premium36, true)}</strong></div>
+        <div><span>Put payout at shocked price</span><strong>{putAmount(payout36)}</strong></div>
+        <div><span>Net modeled loss if put pays</span><strong>{premiumQuoteAtoms !== null && payoutQuoteAtoms !== null
+          ? amount(result.lossQuoteAtoms + premiumQuoteAtoms - payoutQuoteAtoms) : "Not netted"}</strong></div>
+        <div><span>Modeled loss if put misses</span><strong>{premiumQuoteAtoms !== null
+          ? amount(result.lossQuoteAtoms + premiumQuoteAtoms) : "Not netted"}</strong></div>
+        <div className={styles.scenarioWide}>
+          <span>Put terms</span>
+          <strong>{chosenPut && strikeAtoms !== null
+            ? `${chosenPut.id} / strike ${chosenPut.strike} ${chosenPut.quoteAsset} / expires ${new Date(chosenPut.expiresAtMs).toLocaleString()}${tickerFeed.data ? ` / ticker ${new Date(tickerFeed.data.observedAtMs).toLocaleTimeString()}` : ""}`
+            : "No fresh put terms available"}</strong>
+        </div>
+      </div>
+      {chosenPut && !putCurrencyMatches ? <p className={styles.evidenceNote}>The put is quoted in {chosenPut.quoteAsset}, while this scenario is accounted in {symbol}; amounts are shown separately and are not netted.</p> : null}
+    </div>
+  );
+}
+
 export function PortfolioScenarioLab({ rows, baseUrl }: { rows: readonly PortfolioIntelligenceRow[]; baseUrl: string | null }) {
   const withRisk = rows.filter((row) => row.scenarioGroups.length > 0);
   const [strategyId, setStrategyId] = useState("");
@@ -61,16 +228,17 @@ export function PortfolioScenarioLab({ rows, baseUrl }: { rows: readonly Portfol
     && Number(priceShockPercent) > -100 && Number(priceShockPercent) <= 500;
   const validCloseCost = POSITIVE_PERCENT.test(closeCostPercent)
     && Number(closeCostPercent) >= 100 && Number(closeCostPercent) <= 1000;
-  const result = (() => {
-    if (group === null || !validShock || !validCloseCost) return null;
-    const shockBps = BigInt(priceShockPercent) * BigInt(100);
-    return stressPortfolio(group.positions, {
-      scenarioId: "terminal-custom-stress",
-      priceShocksBps: group.underlyingIds.map((underlyingId) => ({ underlyingId, shockBps })),
-      closeCostMultiplierBps: BigInt(closeCostPercent) * BigInt(100),
-      failedDependencyIds: failedDependencies.filter((dependency) => group.dependencyIds.includes(dependency)),
-    }, group.accountingAsset);
-  })();
+  const scenario = group === null ? null : {
+    scenarioId: "terminal-custom-stress",
+    priceShocksBps: group.underlyingIds.map((underlyingId) => ({
+      underlyingId,
+      shockBps: SIGNED_PERCENT.test(priceShockPercent) ? BigInt(priceShockPercent) * BigInt(100) : BigInt(0),
+    })),
+    closeCostMultiplierBps: POSITIVE_PERCENT.test(closeCostPercent) ? BigInt(closeCostPercent) * BigInt(100) : BigInt(10_000),
+    failedDependencyIds: failedDependencies.filter((dependency) => group.dependencyIds.includes(dependency)),
+  };
+  const result = group !== null && scenario !== null && validShock && validCloseCost
+    ? stressPortfolio(group.positions, scenario, group.accountingAsset) : null;
 
   const validTrigger = WHOLE_PERCENT.test(triggerPercent);
   const validReduction = WHOLE_PERCENT.test(reductionPercent) && reductionPercent !== "0";
@@ -165,6 +333,16 @@ export function PortfolioScenarioLab({ rows, baseUrl }: { rows: readonly Portfol
       ) : (
         <p className={styles.noticeError}>Price shock must be greater than -100% and at most 500%. Close cost must be 100% to 1,000%.</p>
       )}
+      {baseUrl !== null && group !== null && scenario !== null && result !== null ? (
+        <ProtectionPlanner
+          key={`${selected?.strategyId ?? "strategy"}:${group.accountingAsset.assetId}`}
+          baseUrl={baseUrl}
+          group={group}
+          result={result}
+          scenario={scenario}
+          reductionPercent={reductionPercent}
+        />
+      ) : null}
       {baseUrl !== null && selected !== null ? (
         <div className={`${styles.cardBody} ${styles.lifecycleForm}`}>
           <div className={styles.subhead}>
