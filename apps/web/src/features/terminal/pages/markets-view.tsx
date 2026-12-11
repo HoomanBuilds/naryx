@@ -176,7 +176,8 @@ function CrossMarketSearch({ baseUrl }: { baseUrl: string | null }) {
 
 export function MarketsView() {
   const { publicApiBaseUrl } = useTerminal();
-  const requested = useSearchParams().get("view");
+  const params = useSearchParams();
+  const requested = params.get("view");
   const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "packages";
   return <main className={styles.page}>
     <div className={styles.pageHead}><h1>Markets</h1></div>
@@ -186,7 +187,7 @@ export function MarketsView() {
     </nav>
     <CrossMarketSearch baseUrl={publicApiBaseUrl} />
     {view === "packages" ? <PackageMarkets /> : null}
-    {view === "equities" ? <EquityCatalogue baseUrl={publicApiBaseUrl} /> : null}
+    {view === "equities" ? <EquityCatalogue key={`${params.get("issuer") ?? ""}:${params.get("symbol") ?? ""}`} baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <TestnetSpot /> : null}
     {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer baseUrl={publicApiBaseUrl} /></> : null}
     {view === "options" ? <OptionMarketBoard baseUrl={publicApiBaseUrl} /> : null}
