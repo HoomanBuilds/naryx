@@ -173,15 +173,16 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
 
   async function sendCrossTransaction(tx: { to: Address; data: `0x${string}`; value?: string }, estimateGas: boolean) {
     if (!client) throw new Error("Base Sepolia transaction reads are unavailable.");
-    await client.call({ account: owner, to: tx.to, data: tx.data });
+    const prepared = { to: tx.to, data: tx.data, value: tx.value ?? "0" };
+    await client.call({ account: owner, to: prepared.to, data: prepared.data, value: BigInt(prepared.value) });
     const connected = getConnection(config);
     if (connected.address?.toLowerCase() !== owner.toLowerCase() || connected.chainId !== MARKET.chainId) {
       throw new Error("The wallet or network changed. Review the selected account.");
     }
-    if (!estimateGas) return await wallet.sendTransaction("base", tx) as Hex;
-    const estimate = await client.estimateGas({ account: owner, to: tx.to, data: tx.data });
+    if (!estimateGas) return await wallet.sendTransaction("base", prepared) as Hex;
+    const estimate = await client.estimateGas({ account: owner, to: prepared.to, data: prepared.data, value: BigInt(prepared.value) });
     const gas = (estimate * BigInt(125) + BigInt(99)) / BigInt(100);
-    return await wallet.sendTransaction("base", { ...tx, gas }) as Hex;
+    return await wallet.sendTransaction("base", { ...prepared, gas }) as Hex;
   }
 
   async function finish(submitted: CrossPending) {
