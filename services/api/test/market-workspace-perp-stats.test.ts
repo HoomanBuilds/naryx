@@ -40,6 +40,7 @@ test('perp catalogue carries leverage, fees, calendar and validated colors', asy
   const [nvda, eur, btc] = feed.entries;
   assert.deepEqual([nvda?.maxLeverage, nvda?.takerFeeBps, nvda?.makerFeeBps, nvda?.calendarId, nvda?.displayColor, nvda?.description],
     [20, 3.5, 0.5, 'us_equities_extended', '#76B900', 'GPU maker']);
+  assert.deepEqual([nvda?.tags, eur?.tags, btc?.tags], [[], ['fx'], []]);
   assert.deepEqual([eur?.assetClass, eur?.maxLeverage, eur?.takerFeeBps, eur?.displayColor], ['fx', 100, 0.35, null]);
   assert.deepEqual([btc?.maxLeverage, btc?.takerFeeBps], [null, null]);
 });

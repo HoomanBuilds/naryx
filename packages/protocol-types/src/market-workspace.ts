@@ -97,6 +97,7 @@ export interface WorkspacePerp {
   readonly calendarId?: string | null;
   readonly displayColor?: string | null;
   readonly description?: string | null;
+  readonly tags?: readonly string[];
 }
 
 export interface WorkspacePerpStats {

@@ -323,7 +323,8 @@ function perp(value: unknown): WorkspacePerp | null {
     iconUrl: logoUrl(metadata.logoUri), maxLeverage: leverage.length ? Math.max(...leverage) : null,
     takerFeeBps: feeBps(row.takerFee), makerFeeBps: feeBps(row.makerFee), isolatedOnly: row.isolatedOnly === true,
     calendarId: string(record(metadata.calendar).id), displayColor: color && /^#[0-9A-Fa-f]{6}$/.test(color) ? color : null,
-    description: string(metadata.description)?.slice(0, 600) ?? null };
+    description: string(metadata.description)?.slice(0, 600) ?? null,
+    tags: classifications.filter((tag) => /^[a-z0-9_-]{1,24}$/.test(tag)).slice(0, 8) };
 }
 
 function finiteString(value: unknown): string | null {
