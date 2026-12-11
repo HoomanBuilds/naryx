@@ -317,6 +317,9 @@ function perp(value: unknown): WorkspacePerp | null {
   const feeBps = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1
     ? Math.round(value * 1_000_000) / 100 : null;
   const color = string(metadata.displayColor);
+  const rawMaintenance = record(row.riskFactors).maintenanceBps;
+  const maintenance = typeof rawMaintenance === 'number' && Number.isSafeInteger(rawMaintenance) && rawMaintenance > 0 && rawMaintenance < 10_000
+    ? rawMaintenance : null;
   return { symbol, marketAccount, name: string(row.displayName) ?? string(metadata.name) ?? symbol,
     venueStatus: string(row.marketStatus) ?? 'unknown',
     assetClass: string(metadata.assetClass) ?? (classifications.includes('fx') ? 'fx' : null), earnings,
@@ -324,7 +327,7 @@ function perp(value: unknown): WorkspacePerp | null {
     takerFeeBps: feeBps(row.takerFee), makerFeeBps: feeBps(row.makerFee), isolatedOnly: row.isolatedOnly === true,
     calendarId: string(record(metadata.calendar).id), displayColor: color && /^#[0-9A-Fa-f]{6}$/.test(color) ? color : null,
     description: string(metadata.description)?.slice(0, 600) ?? null,
-    tags: classifications.filter((tag) => /^[a-z0-9_-]{1,24}$/.test(tag)).slice(0, 8) };
+    tags: classifications.filter((tag) => /^[a-z0-9_-]{1,24}$/.test(tag)).slice(0, 8), maintenanceRatioBps: maintenance };
 }
 
 function finiteString(value: unknown): string | null {

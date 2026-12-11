@@ -8,11 +8,11 @@ afterEach(() => { globalThis.fetch = realFetch; });
 const fridayCashSession = Date.parse('2026-12-11T15:00:00Z');
 const markets = [
   { symbol: 'NVDA', marketPubkey: 'nvda-market', marketStatus: 'active', takerFee: 0.00035, makerFee: 0.00005, isolatedOnly: false,
-    leverageTiers: [{ maxLeverage: 20 }, { maxLeverage: 1 }],
+    leverageTiers: [{ maxLeverage: 20 }, { maxLeverage: 1 }], riskFactors: { maintenanceBps: 5000 },
     metadata: { assetClass: 'equities', calendar: { id: 'us_equities_extended' }, displayColor: '#76B900', description: 'GPU maker' } },
   { symbol: 'EURUSD', marketPubkey: 'eur-market', takerFee: 0.000035, leverageTiers: [{ maxLeverage: 100 }],
     metadata: { classifications: ['fx'], displayColor: 'red' } },
-  { symbol: 'BTC', marketPubkey: 'btc-market', takerFee: 2, leverageTiers: [{ maxLeverage: 'x' }], metadata: { assetClass: 'crypto' } },
+  { symbol: 'BTC', marketPubkey: 'btc-market', takerFee: 2, riskFactors: { maintenanceBps: 10_000 }, leverageTiers: [{ maxLeverage: 'x' }], metadata: { assetClass: 'crypto' } },
 ];
 const calendar = { id: 'us_equities_extended', kind: 'equities', weekly_schedule: {
   Fri: { CASH_SESSION: [{ start: '09:30:00', end: '16:00:00' }] } }, date_overrides: {} };
@@ -41,6 +41,7 @@ test('perp catalogue carries leverage, fees, calendar and validated colors', asy
   assert.deepEqual([nvda?.maxLeverage, nvda?.takerFeeBps, nvda?.makerFeeBps, nvda?.calendarId, nvda?.displayColor, nvda?.description],
     [20, 3.5, 0.5, 'us_equities_extended', '#76B900', 'GPU maker']);
   assert.deepEqual([nvda?.tags, eur?.tags, btc?.tags], [[], ['fx'], []]);
+  assert.deepEqual([nvda?.maintenanceRatioBps, eur?.maintenanceRatioBps, btc?.maintenanceRatioBps], [5000, null, null]);
   assert.deepEqual([eur?.assetClass, eur?.maxLeverage, eur?.takerFeeBps, eur?.displayColor], ['fx', 100, 0.35, null]);
   assert.deepEqual([btc?.maxLeverage, btc?.takerFeeBps], [null, null]);
 });

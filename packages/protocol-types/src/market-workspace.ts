@@ -98,6 +98,8 @@ export interface WorkspacePerp {
   readonly displayColor?: string | null;
   readonly description?: string | null;
   readonly tags?: readonly string[];
+  /** Maintenance requirement as a share of initial margin at max leverage, in basis points. */
+  readonly maintenanceRatioBps?: number | null;
 }
 
 export interface WorkspacePerpStats {
