@@ -1,7 +1,7 @@
 "use client";
 
 import { InstrumentLogo } from "@/features/brand/instrument-logo";
-import type { WorkspaceFeed, WorkspacePerp, WorkspacePerpContext } from "@naryx/sdk";
+import type { WorkspaceFeed, WorkspacePerp, WorkspacePerpContext, WorkspacePerpStats } from "@naryx/sdk";
 import Link from "next/link";
 import { useState } from "react";
 import { EventOddsChart } from "./event-odds-chart";
@@ -10,6 +10,12 @@ import styles from "./market-workspace.module.css";
 
 const FIXED_LEVELS = 8;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
+const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
+
+function amount(value: string | null | undefined, format: (n: number) => string): string {
+  const parsed = value === null || value === undefined ? NaN : Number(value);
+  return Number.isFinite(parsed) ? format(parsed) : "-";
+}
 
 export function PhoenixBook({ book }: { book: WorkspacePerpContext["book"] }) {
   if (!book) return <p className={styles.notice}>Phoenix order book unavailable.</p>;
@@ -25,6 +31,7 @@ export function PhoenixBook({ book }: { book: WorkspacePerpContext["book"] }) {
 
 export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: string | null; initialSymbol?: string | null }) {
   const catalogue = useMarketWorkspace<WorkspaceFeed<WorkspacePerp>>(baseUrl, "/v1/workspace/perps", 90_000);
+  const statsFeed = useMarketWorkspace<WorkspaceFeed<WorkspacePerpStats>>(baseUrl, "/v1/workspace/perps/stats", 20_000);
   const [query, setQuery] = useState("");
   const [assetClass, setAssetClass] = useState("all");
   const [selected, select] = useState<string | null>(initialSymbol);
@@ -34,6 +41,7 @@ export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: strin
     && `${item.symbol} ${item.name}`.toLowerCase().includes(query.trim().toLowerCase()));
   const market = visible.find((item) => item.symbol === selected) ?? visible[0];
   const details = useMarketWorkspace<WorkspacePerpContext>(baseUrl, market ? `/v1/workspace/perps/${encodeURIComponent(market.symbol)}` : null, 24_000);
+  const stats = statsFeed.data?.entries.find((row) => row.symbol === market?.symbol) ?? null;
   const book = details.data?.book ?? null;
   const candles = details.data?.candles ?? null;
 
@@ -52,8 +60,19 @@ export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: strin
     {catalogue.error || details.error ? <p className={styles.notice}>Phoenix market data is unavailable or stale.</p> : null}
     {market ? <div className={styles.marketContext}>
       <div className={styles.detailMain}>
-        <dl className={styles.stats}><div><dt>Market</dt><dd><InstrumentLogo key={market.symbol} symbol={market.symbol} url={market.iconUrl ?? null} size={18} /> {market.symbol}</dd></div>
-          <div><dt>Venue status</dt><dd>{market.venueStatus}</dd></div><div><dt>Class</dt><dd>{market.assetClass ?? "Unclassified"}</dd></div></dl>
+        <dl className={styles.stats}><div><dt>Market</dt><dd className={styles.instrument}><InstrumentLogo key={market.symbol} symbol={market.symbol} url={market.iconUrl ?? null} size={18} /> {market.symbol}</dd></div>
+          <div><dt>Venue status</dt><dd>{market.venueStatus}</dd></div><div><dt>Class</dt><dd>{market.assetClass ?? "Unclassified"}</dd></div>
+          <div><dt>Session</dt><dd>{stats?.session.label ?? "-"}</dd></div>
+          <div><dt>Mark</dt><dd>{amount(stats?.markPrice, (n) => number.format(n))}</dd></div>
+          <div><dt>24h change</dt><dd className={stats?.changeBps == null ? undefined : stats.changeBps >= 0 ? styles.up : styles.down}>
+            {stats?.changeBps == null ? "-" : `${stats.changeBps > 0 ? "+" : ""}${(stats.changeBps / 100).toFixed(2)}%`}</dd></div>
+          <div><dt>24h volume</dt><dd>{amount(stats?.dayVolumeUsd, (n) => usd.format(n))}</dd></div>
+          <div><dt>Open interest</dt><dd>{amount(stats?.openInterestBase, (n) => stats ? usd.format(n * Number(stats.markPrice)) : "-")}</dd></div>
+          <div><dt>Funding APR</dt><dd>{amount(stats?.fundingRateAnnualized, (n) => `${n.toFixed(2)}%`)}</dd></div>
+          <div><dt>Max leverage</dt><dd>{market.maxLeverage ? `${market.maxLeverage}x` : "-"}</dd></div>
+          <div><dt>Taker / maker fee</dt><dd>{market.takerFeeBps == null ? "-" : `${market.takerFeeBps} / ${market.makerFeeBps ?? "-"} bps`}</dd></div>
+          <div><dt>Margin</dt><dd>{market.isolatedOnly ? "Isolated only" : "Cross or isolated"}</dd></div></dl>
+        {market.description ? <p className={styles.caption}>{market.description}</p> : null}
         {candles && candles.entries.length ? <EventOddsChart observations={[]} candles={candles.entries} />
           : <p className={styles.notice}>No finalized Phoenix candles in this window.</p>}
         {candles ? <p className={styles.caption}>Hourly candles. Sources {Array.from(new Set(candles.entries.map((bar) => bar.source))).join(", ") || candles.source}.</p> : null}
