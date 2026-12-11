@@ -171,6 +171,8 @@
 .marketContext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 360px); gap: 12px; }
 .equityDetail { border: 1px solid var(--line); border-radius: var(--radius-small); margin: 0 12px 12px; }
 .eventLink { padding: 8px 12px; color: var(--yellow); font-size: 12px; }
+.logo { width: 28px; height: 28px; object-fit: contain; border-radius: 6px; }
+.logoSmall { width: 18px; height: 18px; object-fit: contain; border-radius: 4px; }
 
 @media (max-width: 1110px) {
   .detailGrid { grid-template-columns: minmax(0, 1fr); }

@@ -12,6 +12,18 @@ import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
 const PAGE_SIZE = 24;
+const LOCAL_LOGOS = new Set(["AAPL", "AMD", "AMZN", "ANT", "ARM", "AVGO", "BABA", "CBRS", "COIN", "CRM", "CRWD", "CRWV", "CSCO", "DELL", "GOOGL", "HOOD", "IBM", "INTC", "LLY", "META", "MSFT", "MSTR", "MU", "NBIS", "NET", "NFLX", "NVDA", "ORCL", "PANW", "PLTR", "QCOM", "SHAZ", "SKHY", "SNDK", "SNOW", "SPCX", "TSLA", "TSM"]);
+
+function StockLogo({ asset, small = false }: { asset: WorkspaceEquity; small?: boolean }) {
+  const ticker = asset.underlyingSymbol.toUpperCase();
+  const sources = [LOCAL_LOGOS.has(ticker) ? `/stock-logos/${ticker}.svg` : null, asset.iconUrl ?? null]
+    .filter((source): source is string => source !== null);
+  const [failed, setFailed] = useState(0);
+  const src = sources[failed];
+  if (src === undefined) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={small ? styles.logoSmall : styles.logo} src={src} alt="" loading="lazy" onError={() => setFailed(failed + 1)} />;
+}
 
 function navAgeLabel(updatedAtMs: number) {
   const ageMs = Date.now() - updatedAtMs;
@@ -90,7 +102,7 @@ function EquityQuote({ asset, baseUrl, source, observedAtMs }: { asset: Workspac
   const valid = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(size) && Number(size) > 0;
 
   return <div className={styles.equityDetail}>
-    <div className={styles.panelHead}><h2>{asset.symbol} / {asset.name}</h2><Link href={`/events?symbol=${encodeURIComponent(asset.underlyingSymbol)}`}>Related events</Link></div>
+    <div className={styles.panelHead}><h2><StockLogo asset={asset} /> {asset.symbol} / {asset.name}</h2><Link href={`/events?symbol=${encodeURIComponent(asset.underlyingSymbol)}`}>Related events</Link></div>
     <EquityLiveContext asset={asset} source={source} observedAtMs={observedAtMs} />
     <details className={styles.rules}><summary>Issuer-listed token addresses</summary>
       {asset.deployments.length ? <ul>{asset.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
@@ -166,7 +178,7 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
       </details>
       <p className={styles.caption}>Issuer catalogue data. A qualified trading route is unavailable.</p>
     </div> : isBase ? <div className={styles.equityDetail}>
-      <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
+      <div className={styles.panelHead}><h3><StockLogo key={detail.symbol} asset={detail} /> {detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
       <EquityLiveContext asset={detail} source={baseStocks.data?.source ?? null} observedAtMs={baseStocks.data?.observedAtMs ?? null} />
       <BaseStockPosition asset={detail} />
       <details className={styles.rules}><summary>B20 token contract</summary>
@@ -178,7 +190,7 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
     </div> : <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} source={xstocks.data?.source ?? null} observedAtMs={xstocks.data?.observedAtMs ?? null} /> : null}
     <div className={styles.catalogueRows}>{assets.slice(0, limit).map((asset) => (
       <button type="button" key={asset.symbol} aria-pressed={asset.symbol === selected} onClick={() => setSelected(asset.symbol)}>
-        <strong>{asset.symbol} <small>{asset.name}</small></strong>
+        <strong><StockLogo key={`${asset.symbol}:${asset.iconUrl ?? ""}`} asset={asset} small /> {asset.symbol} <small>{asset.name}</small></strong>
         <small>{isBase ? asset.classification ?? "B20 tokenized stock" : isOndo ? asset.classification ?? "Issuer metadata" : asset.issuerHalted ? "Issuer halted" : asset.issuerSession ?? "Issuer session unavailable"}</small>
         <small>{asset.deployments.map((deployment) => deployment.network).join(", ") || "Network unavailable"}</small>
       </button>
