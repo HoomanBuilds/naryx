@@ -1881,4 +1881,7 @@ export type {
   WorkspacePerp,
   WorkspacePerpCandle,
   WorkspacePerpContext,
+  WorkspacePerpStats,
 } from './market-workspace.js';
+export { marketSession, newYorkClock, type MarketCalendar, type MarketSession, type MarketSessionState,
+  type SessionInterval } from './market-session.js';
