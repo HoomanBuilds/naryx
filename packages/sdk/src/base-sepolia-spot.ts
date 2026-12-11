@@ -34,6 +34,23 @@ export const BASE_SPOT_QUOTER_ABI = parseAbi([
   'function quoteExactInputSingle((address tokenIn,address tokenOut,uint256 amountIn,uint24 fee,uint160 sqrtPriceLimitX96) params) view returns (uint256 amountOut,uint160 sqrtPriceX96After,uint32 initializedTicksCrossed,uint256 gasEstimate)',
 ]);
 
+export const BASE_SEPOLIA_AAVE_USDC_SPOT_V1 = {
+  chainId: 84532,
+  base: BASE_SEPOLIA_SPOT_V1.base,
+  quote: { address: '0xba50Cd2A20f6DA35D788639E581bca8d0B5d4D5f', decimals: 6, symbol: 'USDC' },
+  factory: BASE_SEPOLIA_SPOT_V1.factory,
+  pool: '0x068e0df9dfcce57df2c2b60bdb2318ce49a07a31',
+  quoter: BASE_SEPOLIA_SPOT_V1.quoter,
+  router: BASE_SEPOLIA_SPOT_V1.router,
+  fee: 100,
+} as const;
+
+export const BASE_SPOT_POOL_ABI = parseAbi([
+  'function token0() view returns (address)',
+  'function token1() view returns (address)',
+  'function liquidity() view returns (uint128)',
+]);
+
 export type BaseSpotSide = 'buy' | 'sell';
 export type TestnetSpotMarket = typeof BASE_SEPOLIA_SPOT_V1 | typeof ARBITRUM_SEPOLIA_SPOT_V1;
 
@@ -60,4 +77,14 @@ export function baseSepoliaSpotAssets(side: BaseSpotSide) {
 
 export function baseSepoliaSpotTransaction(owner: Address, side: BaseSpotSide, amountIn: bigint, minOut: bigint, deadline: bigint) {
   return testnetSpotTransaction(BASE_SEPOLIA_SPOT_V1, owner, side, amountIn, minOut, deadline);
+}
+
+export function aaveCrossAssetSwapTransaction(owner: Address, amountIn: bigint, minOut: bigint, deadline: bigint) {
+  if (amountIn <= 0n || minOut <= 0n || deadline <= 0n) throw new Error('Invalid cross-asset rescue limits.');
+  const market = BASE_SEPOLIA_AAVE_USDC_SPOT_V1;
+  const swap = encodeFunctionData({ abi: BASE_SPOT_ROUTER_ABI, functionName: 'exactInputSingle', args: [{
+    tokenIn: market.base.address, tokenOut: market.quote.address, fee: market.fee, recipient: owner,
+    amountIn, amountOutMinimum: minOut, sqrtPriceLimitX96: 0n,
+  }] });
+  return { to: market.router, data: encodeFunctionData({ abi: BASE_SPOT_ROUTER_ABI, functionName: 'multicall', args: [deadline, [swap]] }), value: '0' } as const;
 }
