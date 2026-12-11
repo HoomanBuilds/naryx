@@ -3,6 +3,7 @@ import type {
   WorkspaceEquity,
   WorkspaceEquityQuote,
   WorkspaceLogo,
+  WorkspacePerpStats,
   WorkspaceEvent,
   WorkspaceEventList,
   WorkspaceFeed,
@@ -17,6 +18,7 @@ import type {
   WorkspacePerpCandle,
   WorkspacePerpContext,
 } from '@naryx/protocol-types';
+import { marketSession, type MarketCalendar, type MarketSession, type SessionInterval } from '@naryx/protocol-types';
 import { memoryEventBookHistory, type EventBookHistory } from './event-book-history.js';
 
 export const WORKSPACE_CATEGORIES = ['all', 'finance', 'economics', 'crypto', 'tech', 'sports', 'politics', 'culture'] as const;
@@ -43,6 +45,7 @@ const BASE_TOKENIZED_STOCKS_MAX_PAGES = 10;
 const XSTOCKS_CATALOGUE_PAGES = 24;
 const XSTOCKS_PAGE_CONCURRENCY = 4;
 const PHOENIX = 'https://perp-api.phoenix.trade';
+const PHOENIX_CALENDARS = 'https://phoenixcdn.trade/calendars';
 const BOROS = 'https://api-boros.pendle.finance/apis/v1/markets';
 const DERIVE = 'https://api.derive.xyz/v3/public/';
 const DERIVE_TESTNET = 'https://testnet.api.derive.xyz/v3/public/';
@@ -305,9 +308,58 @@ function perp(value: unknown): WorkspacePerp | null {
     const session: WorkspacePerp['earnings'][number]['session'] = item.time === 'amc' || item.time === 'bmo' ? item.time : null;
     return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, session }] : [];
   });
+  const classifications = array(metadata.classifications).flatMap((entry) => typeof entry === 'string' ? [entry] : []);
+  const leverage = array(row.leverageTiers).flatMap((tier) => {
+    const value = record(tier).maxLeverage;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? [value] : [];
+  });
+  const feeBps = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1
+    ? Math.round(value * 1_000_000) / 100 : null;
+  const color = string(metadata.displayColor);
   return { symbol, marketAccount, name: string(row.displayName) ?? string(metadata.name) ?? symbol,
-    venueStatus: string(row.marketStatus) ?? 'unknown', assetClass: string(metadata.assetClass), earnings,
-    iconUrl: logoUrl(metadata.logoUri) };
+    venueStatus: string(row.marketStatus) ?? 'unknown',
+    assetClass: string(metadata.assetClass) ?? (classifications.includes('fx') ? 'fx' : null), earnings,
+    iconUrl: logoUrl(metadata.logoUri), maxLeverage: leverage.length ? Math.max(...leverage) : null,
+    takerFeeBps: feeBps(row.takerFee), makerFeeBps: feeBps(row.makerFee), isolatedOnly: row.isolatedOnly === true,
+    calendarId: string(record(metadata.calendar).id), displayColor: color && /^#[0-9A-Fa-f]{6}$/.test(color) ? color : null,
+    description: string(metadata.description)?.slice(0, 600) ?? null };
+}
+
+function finiteString(value: unknown): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : null;
+}
+
+function perpStats(value: unknown, observedAtMs: number, session: MarketSession): WorkspacePerpStats | null {
+  const row = record(value);
+  const symbol = string(row.symbol);
+  const mark = row.mark_price;
+  if (!symbol || typeof mark !== 'number' || !Number.isFinite(mark) || mark <= 0) return null;
+  const previous = row.prev_day_mark_price;
+  const changeBps = typeof previous === 'number' && Number.isFinite(previous) && previous > 0
+    ? Math.round((mark - previous) / previous * 10_000) : null;
+  const timestamp = typeof row.timestamp_ms === 'string' && /^\d{1,16}$/.test(row.timestamp_ms) ? Number(row.timestamp_ms) : observedAtMs;
+  return { symbol, markPrice: String(mark), oraclePrice: finiteString(row.oracle_price), prevDayMarkPrice: finiteString(previous), changeBps,
+    openInterestBase: finiteString(row.open_interest), dayVolumeUsd: finiteString(row.day_volume_usd),
+    fundingRateHourly: finiteString(row.current_funding_rate), fundingRateAnnualized: finiteString(row.annualized_funding_rate),
+    observedAtMs: timestamp, session };
+}
+
+function calendarIntervals(value: unknown): Record<string, readonly SessionInterval[]> {
+  const day = record(value);
+  return Object.fromEntries(Object.entries(day).map(([name, intervals]) => [name, array(intervals).flatMap((interval) => {
+    const start = string(record(interval).start);
+    const end = string(record(interval).end);
+    return start && end ? [{ start, end }] : [];
+  })]));
+}
+
+function marketCalendar(value: unknown): MarketCalendar | null {
+  const row = record(value);
+  const id = string(row.id);
+  const kind = string(row.kind);
+  if (!id || !kind) return null;
+  const days = (input: unknown) => Object.fromEntries(Object.entries(record(input)).slice(0, 800).map(([key, day]) => [key, calendarIntervals(day)]));
+  return { id, kind, weeklySchedule: days(row.weekly_schedule), dateOverrides: days(row.date_overrides) };
 }
 
 function fundingMarket(value: unknown, now: number): WorkspaceFundingMarket | null {
@@ -516,6 +568,32 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
       entries: [...assets.values()].sort((left, right) => left.symbol.localeCompare(right.symbol)), complete };
   }
 
+  async function phoenixCalendar(id: string): Promise<MarketCalendar | null> {
+    if (!/^[a-z0-9_]{1,64}$/.test(id)) return null;
+    try {
+      const data = await fetchRead(`${PHOENIX_CALENDARS}/${id}.json`, 6 * HOUR_MS);
+      return marketCalendar(JSON.parse(data.body));
+    } catch { return null; }
+  }
+
+  async function perpStatsFeed(): Promise<WorkspaceFeed<WorkspacePerpStats> & { complete: boolean }> {
+    const catalogue = await perps();
+    const calendarIds = [...new Set(catalogue.entries.flatMap((row) => row.calendarId ? [row.calendarId] : []))].slice(0, 8);
+    const calendars = new Map((await Promise.all(calendarIds.map(async (id) => [id, await phoenixCalendar(id)] as const))));
+    const now = clock();
+    const data = await fetchRead(`${PHOENIX}/v1/markets/stats/latest`, 20_000);
+    const markets = new Map(catalogue.entries.map((market) => [market.symbol, market]));
+    const entries = array(record(JSON.parse(data.body)).markets).flatMap((row) => {
+      const market = markets.get(string(record(row).symbol) ?? '');
+      if (!market) return [];
+      const session = marketSession(market.assetClass, market.calendarId ? calendars.get(market.calendarId) ?? null : null, now);
+      return perpStats(row, data.observedAtMs, session) ?? [];
+    });
+    const missing = catalogue.entries.length - entries.length;
+    if (entries.length === 0) throw new Error('Phoenix market stats unavailable');
+    return { source: 'Phoenix', observedAtMs: Math.min(...entries.map((row) => row.observedAtMs)), entries, complete: missing === 0 };
+  }
+
   async function logos(): Promise<WorkspaceFeed<WorkspaceLogo>> {
     const [phoenix, base, xstocks] = await Promise.allSettled([perps(), baseStocks(), equities()]);
     const directory = new Map<string, WorkspaceLogo>();
@@ -537,6 +615,7 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     equities,
     baseStocks,
     logos,
+    perpStats: perpStatsFeed,
     async ondoEquities(): Promise<WorkspaceFeed<WorkspaceEquity> | null> {
       if (!ondoKey) return null;
       const data = await fetchRead(ONDO_METADATA, 300_000);

@@ -193,5 +193,6 @@ export type {
   WorkspaceEquity, WorkspaceEquityQuote, WorkspaceEvent, WorkspaceEventList, WorkspaceFeed, WorkspaceFundingMarket, WorkspaceHeadline,
   WorkspaceLogo, WorkspaceOption, WorkspaceOptionTicker,
   WorkspaceOutcomeDepth, WorkspaceOutcomeMarket, WorkspaceOutcomeObservation,
-  WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext,
+  WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext, WorkspacePerpStats, MarketSession, MarketSessionState,
 } from '@naryx/protocol-types';
+export { marketSession, newYorkClock, type MarketCalendar } from '@naryx/protocol-types';

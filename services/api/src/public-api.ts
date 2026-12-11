@@ -1025,6 +1025,10 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.equities().catch(() => { throw new RequestError(503, 'EQUITIES_UNAVAILABLE', 'xStocks data is unavailable.'); });
     }
+    if (path === '/v1/workspace/perps/stats') {
+      onlyParams(url, []);
+      return workspace.perpStats().catch(() => { throw new RequestError(503, 'PERP_STATS_UNAVAILABLE', 'Phoenix market stats are unavailable.'); });
+    }
     if (path === '/v1/workspace/logos') {
       onlyParams(url, []);
       return workspace.logos().catch(() => { throw new RequestError(503, 'LOGOS_UNAVAILABLE', 'Instrument logos are unavailable.'); });

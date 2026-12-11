@@ -1,3 +1,5 @@
+import type { MarketSession } from './market-session.js';
+
 export interface WorkspaceOutcomeMarket {
   readonly id: string;
   readonly title: string;
@@ -88,6 +90,27 @@ export interface WorkspacePerp {
   readonly marketAccount: string;
   readonly earnings: readonly { date: string; session: 'amc' | 'bmo' | null }[];
   readonly iconUrl?: string | null;
+  readonly maxLeverage?: number | null;
+  readonly takerFeeBps?: number | null;
+  readonly makerFeeBps?: number | null;
+  readonly isolatedOnly?: boolean;
+  readonly calendarId?: string | null;
+  readonly displayColor?: string | null;
+  readonly description?: string | null;
+}
+
+export interface WorkspacePerpStats {
+  readonly symbol: string;
+  readonly markPrice: string;
+  readonly oraclePrice: string | null;
+  readonly prevDayMarkPrice: string | null;
+  readonly changeBps: number | null;
+  readonly openInterestBase: string | null;
+  readonly dayVolumeUsd: string | null;
+  readonly fundingRateHourly: string | null;
+  readonly fundingRateAnnualized: string | null;
+  readonly observedAtMs: number;
+  readonly session: MarketSession;
 }
 
 export interface WorkspaceLogo {
