@@ -13,6 +13,14 @@ import styles from "./market-workspace.module.css";
 
 const PAGE_SIZE = 24;
 
+function navAgeLabel(updatedAtMs: number) {
+  const ageMs = Date.now() - updatedAtMs;
+  if (ageMs < 0) return "invalid timestamp";
+  if (ageMs <= 30 * 60_000) return `${Math.floor(ageMs / 60_000)} min old`;
+  if (ageMs <= 24 * 3_600_000) return `${Math.floor(ageMs / 3_600_000)} h old, verify before relying on it`;
+  return `${Math.floor(ageMs / 86_400_000)} d old, stale reference only`;
+}
+
 function EquityLiveContext({ asset, source, observedAtMs }: { asset: WorkspaceEquity; source: string | null; observedAtMs: number | null }) {
   const status = asset.issuerHalted === null ? "Unavailable" : asset.issuerHalted ? "Issuer halted" : "Not halted by issuer";
   return <dl className={styles.stats}>
@@ -24,7 +32,9 @@ function EquityLiveContext({ asset, source, observedAtMs }: { asset: WorkspaceEq
     <div><dt>Catalogue</dt><dd>{source ?? "Unavailable"}{observedAtMs !== null ? ` / ${new Date(observedAtMs).toLocaleString()}` : ""}</dd></div>
     {asset.multiplier !== undefined && asset.multiplier !== null ? <div><dt>UI multiplier</dt><dd>{asset.multiplier}</dd></div> : null}
     {asset.totalSupply !== undefined && asset.totalSupply !== null ? <div><dt>Total supply (token units)</dt><dd>{asset.totalSupply}</dd></div> : null}
-    {asset.navPrice !== undefined && asset.navPrice !== null ? <div><dt>NAV reference</dt><dd>{asset.navPrice}{asset.navPriceUpdatedAtMs ? ` / ${new Date(asset.navPriceUpdatedAtMs).toLocaleString()}` : ""}</dd></div> : null}
+    {asset.navPrice !== undefined && asset.navPrice !== null ? <div><dt>NAV reference</dt><dd>{asset.navPrice}{asset.navPriceUpdatedAtMs
+      ? ` / ${new Date(asset.navPriceUpdatedAtMs).toLocaleString()} / ${navAgeLabel(asset.navPriceUpdatedAtMs)}`
+      : " / no update time"}</dd></div> : null}
     {asset.isin ? <div><dt>ISIN</dt><dd>{asset.isin}</dd></div> : null}
     {asset.adgmIsin ? <div><dt>ADGM ISIN</dt><dd>{asset.adgmIsin}</dd></div> : null}
     {asset.pausedFeatures && asset.pausedFeatures.length > 0 ? <div><dt>Paused features</dt><dd>{asset.pausedFeatures.join(", ")}</dd></div> : null}
