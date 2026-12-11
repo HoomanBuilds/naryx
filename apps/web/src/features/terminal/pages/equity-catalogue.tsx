@@ -2,6 +2,7 @@
 
 import type { WorkspaceEquity, WorkspaceEquityQuote, WorkspaceFeed } from "@naryx/sdk";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createPublicClient, formatUnits, http, parseAbi, type Address } from "viem";
@@ -108,7 +109,10 @@ function EquityQuote({ asset, baseUrl, source, observedAtMs }: { asset: Workspac
 }
 
 export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
-  const [issuer, setIssuer] = useState<"xStocks" | "Ondo" | "Base">("xStocks");
+  const params = useSearchParams();
+  const requestedIssuer = params.get("issuer");
+  const initialIssuer: "xStocks" | "Ondo" | "Base" = requestedIssuer === "Ondo" ? "Ondo" : requestedIssuer === "Base" ? "Base" : "xStocks";
+  const [issuer, setIssuer] = useState<"xStocks" | "Ondo" | "Base">(initialIssuer);
   const isOndo = issuer === "Ondo";
   const isBase = issuer === "Base";
   const xstocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }>(baseUrl, !isOndo && !isBase ? "/v1/workspace/equities" : null, 90_000);
@@ -119,7 +123,10 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
   const data = isOndo ? ondo.data?.feed : isBase ? baseStocks.data : xstocks.data;
   const [input, setInput] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => {
+    const symbol = params.get("symbol");
+    return symbol !== null && /^[A-Za-z0-9.-]{1,32}$/.test(symbol) ? symbol : null;
+  });
   const term = input.trim().toLowerCase();
   const assets = (data?.entries ?? []).filter((asset) => (
     [asset.symbol, asset.name, asset.underlyingSymbol].some((field) => field.toLowerCase().includes(term))
