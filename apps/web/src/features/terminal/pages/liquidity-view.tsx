@@ -141,6 +141,7 @@ export function LiquidityView() {
 
       {snapshot ? (
         <>
+          <MakerQuoteReadiness snapshot={snapshot} />
           <section className={styles.card} aria-labelledby="quote-shards-title">
             <div className={styles.cardHead}>
               <h2 id="quote-shards-title">EVM maker-control shards</h2>
