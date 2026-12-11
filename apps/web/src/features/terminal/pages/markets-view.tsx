@@ -26,6 +26,7 @@ import { StandalonePerpTicket } from "./standalone-perp-ticket";
 import { TestnetSpot } from "./testnet-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
+import { AllMarketsBoard } from "./all-markets-board";
 import marketStyles from "./market-workspace.module.css";
 import styles from "./pages.module.css";
 
@@ -34,7 +35,7 @@ const WATCHLIST_EVENT = "naryx-market-watchlist";
 const EMPTY_WATCHLIST: readonly string[] = Object.freeze([]);
 const MARKET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MARKET_VIEWS = [
-  ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
+  ["all", "All markets"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
 ] as const;
 let memoryWatchlist: string | null = null;
 let cachedWatchlistValue: string | null | undefined;
@@ -179,19 +180,20 @@ export function MarketsView() {
   const { publicApiBaseUrl } = useTerminal();
   const params = useSearchParams();
   const requested = params.get("view");
-  const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "packages";
+  const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "all";
   return <main className={styles.page}>
     <div className={styles.pageHead}><h1>Markets</h1></div>
     <nav className={marketStyles.marketTabs} aria-label="Markets">
-      {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "packages" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
+      {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "all" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
       <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
     </nav>
     <CrossMarketSearch baseUrl={publicApiBaseUrl} />
+    {view === "all" ? <AllMarketsBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue key={`${params.get("issuer") ?? ""}:${params.get("symbol") ?? ""}`} baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <TestnetSpot /> : null}
-    {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer baseUrl={publicApiBaseUrl} /></> : null}
-    {view === "options" ? <OptionMarketBoard baseUrl={publicApiBaseUrl} /> : null}
+    {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} /></> : null}
+    {view === "options" ? <OptionMarketBoard key={params.get("currency") ?? ""} baseUrl={publicApiBaseUrl} initialCurrency={params.get("currency")} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
   </main>;
 }

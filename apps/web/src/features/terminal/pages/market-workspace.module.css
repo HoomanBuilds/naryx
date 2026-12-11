@@ -184,3 +184,18 @@
   .eventHeader { align-items: start; flex-direction: column; }
   .oddsChart { height: 190px; }
 }
+
+.instrument { display: inline-flex; align-items: center; gap: 10px; }
+.count { margin-left: 4px; color: var(--text-dim); font-size: 11px; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.venueLinks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.venueLinks a {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  padding: 2px 7px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-decoration: none;
+}
+.venueLinks a:hover { border-color: var(--yellow-edge); color: var(--yellow); }

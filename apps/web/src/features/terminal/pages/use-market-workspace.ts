@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Resource<T> = { key: string; data: T | null; error: string | null };
 
-export function useMarketWorkspace<T>(base: string | null, path: string | null, refreshMs: number) {
+export function useMarketWorkspace<T>(base: string | null, path: string | null, refreshMs: number, timeoutMs = 10_000) {
   const key = base && path ? `${base.replace(/\/$/, "")}${path}` : null;
   const [result, setResult] = useState<Resource<T> | null>(null);
 
@@ -16,7 +16,7 @@ export function useMarketWorkspace<T>(base: string | null, path: string | null, 
       if (pending || controller.signal.aborted || key === null) return;
       pending = true;
       try {
-        const response = await fetch(key, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+        const response = await fetch(key, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]) });
         if (!response.ok) throw new Error("Source unavailable");
         const data = await response.json() as T;
         if (!controller.signal.aborted) setResult({ key, data, error: null });
@@ -31,7 +31,7 @@ export function useMarketWorkspace<T>(base: string | null, path: string | null, 
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, refreshMs);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [key, refreshMs]);
+  }, [key, refreshMs, timeoutMs]);
 
   if (!base) return { data: null, error: "The terminal market API is not configured.", loading: false };
   if (key === null) return { data: null, error: null, loading: false };

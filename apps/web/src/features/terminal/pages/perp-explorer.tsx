@@ -23,11 +23,11 @@ export function PhoenixBook({ book }: { book: WorkspacePerpContext["book"] }) {
   </div>;
 }
 
-export function PerpExplorer({ baseUrl }: { baseUrl: string | null }) {
+export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: string | null; initialSymbol?: string | null }) {
   const catalogue = useMarketWorkspace<WorkspaceFeed<WorkspacePerp>>(baseUrl, "/v1/workspace/perps", 90_000);
   const [query, setQuery] = useState("");
   const [assetClass, setAssetClass] = useState("all");
-  const [selected, select] = useState<string | null>(null);
+  const [selected, select] = useState<string | null>(initialSymbol);
   const entries = catalogue.data?.entries ?? [];
   const classes = [...new Set(entries.map((item) => item.assetClass ?? "unclassified"))].sort();
   const visible = entries.filter((item) => (assetClass === "all" || (item.assetClass ?? "unclassified") === assetClass)

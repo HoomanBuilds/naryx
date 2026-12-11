@@ -2,7 +2,7 @@
 
 import type { WorkspaceFeed, WorkspaceOption, WorkspaceOptionTicker } from "@naryx/sdk";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
@@ -19,9 +19,14 @@ function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; o
     option.active ? `/v1/workspace/options/${encodeURIComponent(option.id)}?network=${network}` : null, 20_000);
   const [scenario, setScenario] = useState(option.strike);
   const [quantity, setQuantity] = useState(option.minimumAmount ?? "1");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const strike = priceAtoms(option.strike);
   const outcome = priceAtoms(scenario);
-  const premium = error || !book || Date.now() - book.observedAtMs > 45_000 ? null : priceAtoms(book.ask);
+  const premium = error || !book || now - book.observedAtMs > 45_000 ? null : priceAtoms(book.ask);
   const payout = strike !== null && outcome !== null ? (option.kind === "put" ? strike - outcome : outcome - strike) : null;
   const gross = payout === null ? null : payout > BigInt(0) ? payout : BigInt(0);
   const size = priceAtoms(quantity);
@@ -69,9 +74,10 @@ function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; o
   </div>;
 }
 
-export function OptionMarketBoard({ baseUrl }: { baseUrl: string | null }) {
-  const [entry, setEntry] = useState("BTC");
-  const [currency, setCurrency] = useState("BTC");
+export function OptionMarketBoard({ baseUrl, initialCurrency = null }: { baseUrl: string | null; initialCurrency?: string | null }) {
+  const start = initialCurrency && /^[A-Z0-9]{1,16}$/.test(initialCurrency) ? initialCurrency : "BTC";
+  const [entry, setEntry] = useState(start);
+  const [currency, setCurrency] = useState(start);
   const [page, setPage] = useState(1);
   const [side, setSide] = useState("all");
   const [network, setNetwork] = useState<Network>("reference");
