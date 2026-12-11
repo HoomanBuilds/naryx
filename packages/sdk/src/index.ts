@@ -196,3 +196,4 @@ export type {
   WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext, WorkspacePerpStats, MarketSession, MarketSessionState,
 } from '@naryx/protocol-types';
 export { marketSession, newYorkClock, type MarketCalendar } from '@naryx/protocol-types';
+export { buildMarketUniverse, type MarketUniverseInput, type MarketUniverseRow, type UniverseClass } from './market-universe.js';
