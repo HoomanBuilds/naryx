@@ -368,6 +368,9 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
   const config = useConfig();
   const queryClient = useQueryClient();
   const [choice, setChoice] = useState<AaveSepoliaAction>("repay");
+  const [healthAlert, setHealthAlert] = useState<string>(() => {
+    try { return localStorage.getItem("naryx.aave-health-alert.v1") ?? "1.10"; } catch { return "1.10"; }
+  });
   const [input, setInput] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -458,6 +461,15 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
     finally { lock.current = false; setBusy(false); }
   }
 
+  const validHealthAlert = /^(?:1|2|3)(?:\.\d{1,4})?$/.test(healthAlert);
+  const healthThreshold = validHealthAlert ? parseUnits(healthAlert, 18) : null;
+  const healthAlertActive = data !== undefined && data.totalDebt > BigInt(0) && healthThreshold !== null && data.health < healthThreshold;
+  useEffect(() => {
+    try {
+      if (/^(?:1|2|3)(?:\.\d{1,4})?$/.test(healthAlert)) localStorage.setItem("naryx.aave-health-alert.v1", healthAlert);
+    } catch { /* The in-session threshold still applies. */ }
+  }, [healthAlert]);
+
   return <>
     <dl className={styles.stats}><div><dt>Wallet WETH</dt><dd>{shown(data?.wethBalance, 18)}</dd></div>
       <div><dt>Wallet test USDC</dt><dd>{shown(data?.usdcBalance, 6)}</dd></div><div><dt>Supplied WETH</dt><dd>{shown(data?.supply, 18)}</dd></div>
@@ -465,9 +477,12 @@ function LoanControls({ client, owner }: { client: BaseSepoliaReadClient | undef
       <div><dt>Variable debt (test USDC)</dt><dd>{shown(data?.debt, 6)}</dd></div>
       <div><dt>Health factor</dt><dd>{data?.totalDebt === BigInt(0) ? "No debt" : shown(data?.health, 18)}</dd></div></dl>
     {loan.isError ? <p className={styles.notice}>Aave pool or reserve data couldn&apos;t be verified.</p> : null}
-    {data && data.debt > BigInt(0) ? <div className={`${styles.actionRow} ${styles.predictControls}`}>
+    {data && data.debt > BigInt(0) ? <div className={styles.predictControls}>
+      <label className={styles.field}>Alert if health factor below <input value={healthAlert} inputMode="decimal" maxLength={8}
+        onChange={(e) => setHealthAlert(e.target.value)} aria-invalid={!validHealthAlert} /></label>
       <Link href="/events?category=economics">Macro events for variable-rate debt</Link>
     </div> : null}
+    {healthAlertActive ? <p className={styles.notice} role="alert">Health factor is below your {healthAlert} alert limit. Review repayment or the cross-asset rescue below before the pool can liquidate.</p> : null}
     <div className={styles.predictControls}>
       <label className={styles.field}>Action <select value={choice} disabled={busy || pending !== null} onChange={(e) => { setChoice(e.target.value as AaveSepoliaAction); setInput(""); }}>
         {Object.entries(ACTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
