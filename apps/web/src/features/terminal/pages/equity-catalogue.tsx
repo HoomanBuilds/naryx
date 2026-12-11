@@ -35,6 +35,8 @@ const B20_ASSET_ABI = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
   "function balanceOfUI(address account) view returns (uint256)",
   "function uiMultiplier() view returns (uint256)",
+  "function newUIMultiplier() view returns (uint256)",
+  "function effectiveAt() view returns (uint256)",
 ]);
 const baseMainnetReadClient = createPublicClient({ chain: base, transport: http() });
 
@@ -44,13 +46,17 @@ function BaseStockPosition({ asset }: { asset: WorkspaceEquity }) {
   const position = useQuery({ queryKey: ["base-b20-position", contract, owner], enabled: owner !== null && contract !== undefined, retry: false,
     queryFn: async () => {
       if (!owner || !contract) throw new Error("Wallet position unavailable.");
-      const [decimals, rawBalance, uiBalance, multiplier] = await Promise.all([
+      const [block, decimals, rawBalance, uiBalance, multiplier, pendingMultiplier, effectiveAt] = await Promise.all([
+        baseMainnetReadClient.getBlock(),
         baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "decimals" }),
         baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "balanceOf", args: [owner] }),
         baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "balanceOfUI", args: [owner] }),
         baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "uiMultiplier" }),
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "newUIMultiplier" }),
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "effectiveAt" }),
       ]);
-      return { decimals, rawBalance, uiBalance, multiplier };
+      return { decimals, rawBalance, uiBalance, multiplier, pendingMultiplier: effectiveAt > block.timestamp ? pendingMultiplier : null,
+        pendingEffectiveAt: effectiveAt > block.timestamp ? effectiveAt : null };
     } });
   if (!owner) return <p className={styles.caption}>Connect an EVM wallet to read its Base B20 position. Reads are signerless and use Base mainnet.</p>;
   if (position.isError) return <p className={styles.caption}>Base B20 position is unavailable for this wallet and token.</p>;
@@ -59,6 +65,8 @@ function BaseStockPosition({ asset }: { asset: WorkspaceEquity }) {
     <div><dt>Raw B20 balance</dt><dd>{formatUnits(position.data.rawBalance, position.data.decimals)} {asset.symbol}</dd></div>
     <div><dt>Share-equivalent balance</dt><dd>{formatUnits(position.data.uiBalance, position.data.decimals)}</dd></div>
     <div><dt>Onchain UI multiplier</dt><dd>{formatUnits(position.data.multiplier, 18)}</dd></div>
+    {position.data.pendingMultiplier !== null && position.data.pendingEffectiveAt !== null
+      ? <div><dt>Pending UI multiplier</dt><dd>{formatUnits(position.data.pendingMultiplier, 18)} at {new Date(Number(position.data.pendingEffectiveAt) * 1_000).toLocaleString()}</dd></div> : null}
   </dl>;
 }
 
