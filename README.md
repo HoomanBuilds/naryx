@@ -24,6 +24,19 @@ Naryx does not pretend independent chains are atomic. It assigns every route an 
 
 **Current scope:** Naryx is a testnet product. The deployed routes use test assets and controlled test liquidity. A deployed program, enabled template, or populated trading screen does not establish organic volume, external market makers, or production readiness. Mainnet writes are prohibited by this repository's policy.
 
+## Stocks Maxxing submission
+
+Track: Programmable Stock Markets (Base). Naryx extends its existing package execution terminal with Base-native tokenized-stock data and Base Sepolia credit flows. Work built for this season includes:
+
+- Base B20 tokenized-stock discovery through the Coinbase Tokenized Stocks API, with contract, multiplier, supply, ISINs, paused features, and NAV freshness in Markets.
+- Signerless Base mainnet B20 wallet position reads (raw balance, share-equivalent UI balance, UI multiplier). No mainnet writes are exposed.
+- A guided cross-asset debt rescue on Base Sepolia: sell wallet WETH or withdrawn supplied WETH for the Aave USDC reserve asset on Uniswap V3, reconcile observed transfers, then repay capped Aave variable debt.
+- A Portfolio protection planner comparing modeled loss with no hedge, exposure reduction, and a fresh testnet put quote.
+- Optional Base Builder Codes attribution via `NEXT_PUBLIC_NARYX_BUILDER_CODE`.
+- Equity live context (issuer session/status, deployments, catalogue freshness) in the stock detail.
+
+Demo path: open Markets, choose Base (Coinbase B20), search a ticker such as `TSLA`, inspect the B20 contract and multiplier, then connect an EVM wallet to read the position. For execution flows, use Portfolio Credit on Base Sepolia with test assets. See `docs/plans/naryx-multi-asset-build-checklist.md` for flow status and limitations, and `apps/web/.env.example` for public configuration.
+
 ## Contents
 
 - [How a package trade works](#how-a-package-trade-works)
