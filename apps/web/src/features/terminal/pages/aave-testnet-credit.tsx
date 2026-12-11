@@ -162,7 +162,8 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const atoms = loanAtoms(input, 18);
-  const sourceLimit = data === undefined ? BigInt(0) : source === "supplied" ? data.supply : data.wethBalance;
+  const fromSupply = source === "supplied" && !withdrawn;
+  const sourceLimit = data === undefined ? BigInt(0) : fromSupply ? data.supply : data.wethBalance;
   const canPreview = client !== undefined && data !== undefined && data.debt > BigInt(0)
     && atoms > BigInt(0) && atoms <= sourceLimit && !busy && pending === null;
   const swapAllowance = useQuery({ queryKey: ["cross-asset-weth-router-allowance", owner], enabled: client !== undefined, retry: false,
@@ -244,15 +245,15 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
       const fresh = await readLoan(client, owner);
       if (fresh.debt <= BigInt(0)) throw new Error("There is no variable USDC debt to repay.");
       if (atoms <= BigInt(0)) throw new Error("Enter a positive WETH amount.");
-      if (source === "supplied" && atoms > fresh.supply) throw new Error("Enter a WETH amount within your refreshed supplied WETH balance.");
-      if (source === "wallet" && atoms > fresh.wethBalance) throw new Error("Enter a WETH amount within your refreshed wallet balance.");
+      if (fromSupply && atoms > fresh.supply) throw new Error("Enter a WETH amount within your refreshed supplied WETH balance.");
+      if (!fromSupply && atoms > fresh.wethBalance) throw new Error("Enter a WETH amount within your refreshed wallet balance.");
       const [expectedOut] = await client.readContract({ address: CROSS_ASSET.quoter.address, abi: BASE_SPOT_QUOTER_ABI,
         functionName: "quoteExactInputSingle", args: [{ tokenIn: CROSS_ASSET.base.address, tokenOut: CROSS_ASSET.quote.address,
           amountIn: atoms, fee: CROSS_ASSET.fee, sqrtPriceLimitX96: BigInt(0) }] });
       const minOut = expectedOut * BigInt(9950) / BigInt(10_000);
       if (minOut <= BigInt(0)) throw new Error("The WETH/USDC pool cannot quote this size.");
       const block = await client.getBlock();
-      setSwap(null); setRepayAmount(BigInt(0)); setWithdrawn(false);
+      setSwap(null); setRepayAmount(BigInt(0));
       setQuote({ amountIn: atoms, expectedOut, minOut, deadline: block.timestamp + BigInt(180) });
       await swapAllowance.refetch();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Cross-asset quote unavailable."); }
@@ -269,7 +270,7 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
       if (block.timestamp >= quote.deadline) { setQuote(null); throw new Error("Swap quote expired. Preview a fresh quote."); }
       const fresh = await readLoan(client, owner);
       if (fresh.debt <= BigInt(0)) { setQuote(null); throw new Error("Variable USDC debt is no longer present. Start a fresh rescue review."); }
-      if (source === "supplied" && !withdrawn) {
+      if (fromSupply) {
         if (quote.amountIn > fresh.supply) throw new Error("Your supplied WETH balance changed. Preview a smaller rescue.");
         const withdrawHash = await sendCrossTransaction(aaveSepoliaLoanTransaction("withdraw", owner, quote.amountIn, false), true);
         const withdrawSubmitted: CrossPending = { hash: withdrawHash, purpose: "withdraw", amountIn: quote.amountIn };
@@ -327,10 +328,10 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
     <p>This guided rescue is not one atomic transaction. It can sell wallet WETH, or first withdraw supplied WETH collateral and sell that instead. It reconciles the observed swap transfers, then repays no more than the swap output, wallet USDC balance, and current variable debt. Aave enforces collateral health on any withdrawal while debt is open.</p>
     {swapAllowance.isError ? <p className={styles.notice}>The WETH router allowance could not be verified.</p> : null}
     <form className={styles.predictControls} onSubmit={(event) => { event.preventDefault(); if (canPreview) void preview(); }}>
-      <label className={styles.field}>WETH source <select value={source} disabled={busy || pending !== null || swap !== null} onChange={(e) => {
+      <label className={styles.field}>WETH source <select value={source} disabled={busy || pending !== null || swap !== null || withdrawn} onChange={(e) => {
         setSource(e.target.value === "supplied" ? "supplied" : "wallet"); setQuote(null); setWithdrawn(false); setMessage(null);
       }}><option value="wallet">Wallet WETH</option><option value="supplied">Supplied WETH collateral</option></select></label>
-      <label className={styles.field}>{source === "supplied" ? "Supplied WETH to withdraw and sell" : "Wallet WETH to sell"} <input value={input} inputMode="decimal" maxLength={27} disabled={busy || pending !== null || swap !== null}
+      <label className={styles.field}>{fromSupply ? "Supplied WETH to withdraw and sell" : "Wallet WETH to sell"} <input value={input} inputMode="decimal" maxLength={27} disabled={busy || pending !== null || swap !== null}
         onChange={(e) => { setInput(e.target.value); setQuote(null); setMessage(null); }} /></label>
       <button type="submit" disabled={!canPreview}>Preview rescue swap</button>
     </form>
@@ -344,7 +345,7 @@ function CrossAssetRescue({ client, owner, data, refreshAfter }: {
       </dl>
       <p>Quote expires {new Date(Number(quote.deadline) * 1_000).toLocaleTimeString()}. The pool fee is included; Aave repayment is a separate reviewed step after the swap settles.</p>
       <div className={styles.actionRow}>{wallet.onChain("base")
-        ? <button type="button" disabled={busy || pending !== null} onClick={() => void swapStep()}>{busy ? "Working" : source === "supplied" && !withdrawn ? "Withdraw WETH collateral" : swapAllowance.data !== undefined && swapAllowance.data < quote.amountIn ? "Approve WETH for swap" : "Sign WETH swap"}</button>
+        ? <button type="button" disabled={busy || pending !== null} onClick={() => void swapStep()}>{busy ? "Working" : fromSupply ? "Withdraw WETH collateral" : swapAllowance.data !== undefined && swapAllowance.data < quote.amountIn ? "Approve WETH for swap" : "Sign WETH swap"}</button>
         : <button type="button" disabled={busy || pending !== null} onClick={() => void wallet.switchNetwork("base")}>Switch to Base Sepolia</button>}</div>
     </div> : null}
     {swap ? <div className={styles.predictReview}>
