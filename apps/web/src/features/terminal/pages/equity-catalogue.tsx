@@ -18,6 +18,12 @@ function EquityLiveContext({ asset, source, observedAtMs }: { asset: WorkspaceEq
     <div><dt>Issuer status</dt><dd>{status}</dd></div>
     <div><dt>Networks</dt><dd>{asset.deployments.map((deployment) => deployment.network).join(", ") || "Unavailable"}</dd></div>
     <div><dt>Catalogue</dt><dd>{source ?? "Unavailable"}{observedAtMs !== null ? ` / ${new Date(observedAtMs).toLocaleString()}` : ""}</dd></div>
+    {asset.multiplier !== undefined && asset.multiplier !== null ? <div><dt>UI multiplier</dt><dd>{asset.multiplier}</dd></div> : null}
+    {asset.totalSupply !== undefined && asset.totalSupply !== null ? <div><dt>Total supply (token units)</dt><dd>{asset.totalSupply}</dd></div> : null}
+    {asset.navPrice !== undefined && asset.navPrice !== null ? <div><dt>NAV reference</dt><dd>{asset.navPrice}{asset.navPriceUpdatedAtMs ? ` / ${new Date(asset.navPriceUpdatedAtMs).toLocaleString()}` : ""}</dd></div> : null}
+    {asset.isin ? <div><dt>ISIN</dt><dd>{asset.isin}</dd></div> : null}
+    {asset.adgmIsin ? <div><dt>ADGM ISIN</dt><dd>{asset.adgmIsin}</dd></div> : null}
+    {asset.pausedFeatures && asset.pausedFeatures.length > 0 ? <div><dt>Paused features</dt><dd>{asset.pausedFeatures.join(", ")}</dd></div> : null}
   </dl>;
 }
 
@@ -59,12 +65,15 @@ function EquityQuote({ asset, baseUrl, source, observedAtMs }: { asset: Workspac
 }
 
 export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
-  const [issuer, setIssuer] = useState<"xStocks" | "Ondo">("xStocks");
+  const [issuer, setIssuer] = useState<"xStocks" | "Ondo" | "Base">("xStocks");
   const isOndo = issuer === "Ondo";
-  const xstocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }>(baseUrl, isOndo ? null : "/v1/workspace/equities", 90_000);
+  const isBase = issuer === "Base";
+  const xstocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }>(baseUrl, !isOndo && !isBase ? "/v1/workspace/equities" : null, 90_000);
   const ondo = useMarketWorkspace<{ feed: WorkspaceFeed<WorkspaceEquity> | null }>(baseUrl, isOndo ? "/v1/workspace/ondo" : null, 120_000);
-  const { loading, error } = isOndo ? ondo : xstocks;
-  const data = isOndo ? ondo.data?.feed : xstocks.data;
+  const baseStocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }>(baseUrl, isBase ? "/v1/workspace/base-stocks" : null, 120_000);
+  const active = isOndo ? ondo : isBase ? baseStocks : xstocks;
+  const { loading, error } = active;
+  const data = isOndo ? ondo.data?.feed : isBase ? baseStocks.data : xstocks.data;
   const [input, setInput] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<string | null>(null);
@@ -77,8 +86,8 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
   return <section className={styles.panel} aria-labelledby="equities-title">
     <div className={styles.panelHead}><h2 id="equities-title">Tokenized stocks and ETFs</h2><span>{issuer} / Market discovery</span></div>
     <div className={styles.catalogueTools}>
-      <label className={styles.field}>Issuer <select value={issuer} onChange={(event) => { setIssuer(event.target.value === "Ondo" ? "Ondo" : "xStocks"); setLimit(PAGE_SIZE); setSelected(null); }}>
-        <option value="xStocks">xStocks</option><option value="Ondo">Ondo</option>
+      <label className={styles.field}>Issuer <select value={issuer} onChange={(event) => { setIssuer(event.target.value === "Ondo" ? "Ondo" : event.target.value === "Base" ? "Base" : "xStocks"); setLimit(PAGE_SIZE); setSelected(null); }}>
+        <option value="xStocks">xStocks</option><option value="Ondo">Ondo</option><option value="Base">Base (Coinbase B20)</option>
       </select></label>
       <label className={styles.field}>Search equities <input value={input} maxLength={100} onChange={(e) => { setInput(e.target.value); setLimit(PAGE_SIZE); }} placeholder="Company or ticker" /></label>
     </div>
@@ -87,7 +96,7 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
     {data && assets.length === 0 ? <p className={styles.notice}>No matching {issuer} instruments.</p> : null}
     {isOndo && ondo.data?.feed === null ? <p className={styles.notice}>The Ondo catalogue requires issuer data access. <a href="https://ondo.finance/global-markets" target="_blank" rel="noreferrer">View Ondo Global Markets</a></p> : null}
     {data ? <p className={styles.caption}>{assets.length.toLocaleString()} instruments / Observed {new Date(data.observedAtMs).toLocaleString()}</p> : null}
-    {!isOndo && xstocks.data?.complete === false ? <p className={styles.caption}>Showing a partial issuer catalogue.</p> : null}
+    {(isBase ? baseStocks.data?.complete === false : !isOndo && xstocks.data?.complete === false) ? <p className={styles.caption}>Showing a partial issuer catalogue.</p> : null}
     {detail ? isOndo ? <div className={styles.equityDetail}>
       <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
       <EquityLiveContext asset={detail} source={ondo.data?.feed?.source ?? null} observedAtMs={ondo.data?.feed?.observedAtMs ?? null} />
@@ -96,11 +105,20 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
           : <p>No addresses published.</p>}
       </details>
       <p className={styles.caption}>Issuer catalogue data. A qualified trading route is unavailable.</p>
+    </div> : isBase ? <div className={styles.equityDetail}>
+      <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
+      <EquityLiveContext asset={detail} source={baseStocks.data?.source ?? null} observedAtMs={baseStocks.data?.observedAtMs ?? null} />
+      <details className={styles.rules}><summary>B20 token contract</summary>
+        {detail.deployments.length ? <ul>{detail.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
+          : <p>No address published.</p>}
+      </details>
+      {detail.description ? <p className={styles.caption}>{detail.description}</p> : null}
+      <p className={styles.caption}>Coinbase Tokenized Stocks API reference data for Base. NAV is a reference value, not an execution price, and this listing does not by itself provide a trading route.</p>
     </div> : <EquityQuote key={detail.symbol} asset={detail} baseUrl={baseUrl} source={xstocks.data?.source ?? null} observedAtMs={xstocks.data?.observedAtMs ?? null} /> : null}
     <div className={styles.catalogueRows}>{assets.slice(0, limit).map((asset) => (
       <button type="button" key={asset.symbol} aria-pressed={asset.symbol === selected} onClick={() => setSelected(asset.symbol)}>
         <strong>{asset.symbol} <small>{asset.name}</small></strong>
-        <small>{isOndo ? asset.classification ?? "Issuer metadata" : asset.issuerHalted ? "Issuer halted" : asset.issuerSession ?? "Issuer session unavailable"}</small>
+        <small>{isBase ? asset.classification ?? "B20 tokenized stock" : isOndo ? asset.classification ?? "Issuer metadata" : asset.issuerHalted ? "Issuer halted" : asset.issuerSession ?? "Issuer session unavailable"}</small>
         <small>{asset.deployments.map((deployment) => deployment.network).join(", ") || "Network unavailable"}</small>
       </button>
     ))}</div>
