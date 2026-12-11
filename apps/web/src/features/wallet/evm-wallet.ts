@@ -5,6 +5,7 @@ import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, use
 import { waitForTransactionReceipt } from "wagmi/actions";
 import type { Connector } from "wagmi";
 import { EVM_CHAINS, type EvmDomain } from "./evm-config";
+import { Attribution } from "ox/erc8021";
 
 const SECP256K1_ORDER = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
 
@@ -63,20 +64,11 @@ export type EvmWalletSession = {
 const MAX_TRANSACTION_VALUE_WEI = BigInt("100000000000000000");
 
 const BUILDER_CODE = process.env.NEXT_PUBLIC_NARYX_BUILDER_CODE?.trim() ?? "";
-const ATTRIBUTION_MARKER = "80218021802180218021802180218021";
-
-/** ERC-8021 suffix for the configured Base Builder Code, or null when unset/invalid. */
-function builderDataSuffix(): string | null {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(BUILDER_CODE)) return null;
-  const codesHex = [...BUILDER_CODE].map((char) => char.charCodeAt(0).toString(16).padStart(2, "0")).join("");
-  const lengthHex = BUILDER_CODE.length.toString(16).padStart(2, "0");
-  return `${codesHex}${lengthHex}00${ATTRIBUTION_MARKER}`;
-}
+const BUILDER_SUFFIX = /^[A-Za-z0-9_-]{1,64}$/.test(BUILDER_CODE) ? Attribution.toDataSuffix({ codes: [BUILDER_CODE] }).slice(2) : null;
 
 function withBuilderSuffix(data: string): string {
-  const suffix = builderDataSuffix();
-  if (suffix === null || data.toLowerCase().endsWith(ATTRIBUTION_MARKER)) return data;
-  return `${data}${suffix}`;
+  if (BUILDER_SUFFIX === null || Attribution.fromData(data as `0x${string}`) !== undefined) return data;
+  return `${data}${BUILDER_SUFFIX}`;
 }
 const RECEIPT_TIMEOUT_MS = 180_000;
 
