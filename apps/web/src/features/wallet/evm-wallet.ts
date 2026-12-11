@@ -61,6 +61,23 @@ export type EvmWalletSession = {
 
 /** A ceiling on any wallet-sent value: testnet execution fees are far below 0.1 ETH. */
 const MAX_TRANSACTION_VALUE_WEI = BigInt("100000000000000000");
+
+const BUILDER_CODE = process.env.NEXT_PUBLIC_NARYX_BUILDER_CODE?.trim() ?? "";
+const ATTRIBUTION_MARKER = "80218021802180218021802180218021";
+
+/** ERC-8021 suffix for the configured Base Builder Code, or null when unset/invalid. */
+function builderDataSuffix(): string | null {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(BUILDER_CODE)) return null;
+  const codesHex = [...BUILDER_CODE].map((char) => char.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+  const lengthHex = BUILDER_CODE.length.toString(16).padStart(2, "0");
+  return `${codesHex}${lengthHex}00${ATTRIBUTION_MARKER}`;
+}
+
+function withBuilderSuffix(data: string): string {
+  const suffix = builderDataSuffix();
+  if (suffix === null || data.toLowerCase().endsWith(ATTRIBUTION_MARKER)) return data;
+  return `${data}${suffix}`;
+}
 const RECEIPT_TIMEOUT_MS = 180_000;
 
 const noSubscription = () => () => undefined;
@@ -196,7 +213,7 @@ export function useEvmWallet(): EvmWalletSession {
       const hash = await transactionMutation.mutateAsync({
         chainId: EVM_CHAINS[domain].id,
         to: transaction.to as `0x${string}`,
-        data: transaction.data as `0x${string}`,
+        data: (domain === "base" ? withBuilderSuffix(transaction.data) : transaction.data) as `0x${string}`,
         value: BigInt(transaction.value),
         ...(transaction.gas === undefined ? {} : { gas: transaction.gas }),
       });
