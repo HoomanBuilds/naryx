@@ -197,3 +197,4 @@ export type {
 } from '@naryx/protocol-types';
 export { marketSession, newYorkClock, type MarketCalendar } from '@naryx/protocol-types';
 export { buildMarketUniverse, type MarketUniverseInput, type MarketUniverseRow, type UniverseClass } from './market-universe.js';
+export { realizedVolatility, touchCoverPremium, touchProbability } from './touch-probability.js';
