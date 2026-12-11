@@ -59,6 +59,7 @@ export interface WorkspaceEquity {
   readonly issuerHalted: boolean | null;
   readonly issuerSession: string | null;
   readonly classification: string | null;
+  readonly iconUrl?: string | null;
   readonly deployments: readonly { readonly network: string; readonly address: string }[];
   readonly description?: string | null;
   readonly multiplier?: string | null;

@@ -227,7 +227,8 @@ function equity(value: unknown): WorkspaceEquity | null {
     return network && address ? [{ network, address }] : [];
   });
   return { symbol, name, underlyingSymbol, issuerHalted: row.isTradingHalted === true || trading.isTradingHalted === true,
-    issuerSession: string(trading.currentPeriod), classification: string(row.assetClass), deployments };
+    issuerSession: string(trading.currentPeriod), classification: string(row.assetClass),
+    iconUrl: string(row.logo), deployments };
 }
 
 function ondoAsset(value: unknown): WorkspaceEquity | null {
@@ -244,7 +245,7 @@ function ondoAsset(value: unknown): WorkspaceEquity | null {
     return network && id && /^(?:0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(id) ? [{ network, address: id }] : [];
   });
   return { symbol, underlyingSymbol, name, issuerHalted: null, issuerSession: null,
-    classification: string(tags.instrumentType) ?? string(tags.assetClass), deployments };
+    classification: string(tags.instrumentType) ?? string(tags.assetClass), iconUrl: null, deployments };
 }
 
 function finiteNumberString(value: unknown): string | null {
@@ -270,6 +271,7 @@ function baseCoinbaseStock(value: unknown): WorkspaceEquity | null {
     description: string(row.description),
     multiplier: finiteNumberString(row.multiplier),
     totalSupply: finiteNumberString(row.total_supply),
+    iconUrl: string(row.icon_url),
     isin: string(row.isin),
     adgmIsin: string(row.adgm_isin),
     pausedFeatures,
