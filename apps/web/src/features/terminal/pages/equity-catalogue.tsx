@@ -3,7 +3,10 @@
 import type { WorkspaceEquity, WorkspaceEquityQuote, WorkspaceFeed } from "@naryx/sdk";
 import Link from "next/link";
 import { useState } from "react";
-import { formatUnits } from "viem";
+import { useQuery } from "@tanstack/react-query";
+import { createPublicClient, formatUnits, http, parseAbi, type Address } from "viem";
+import { base } from "viem/chains";
+import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
@@ -24,6 +27,38 @@ function EquityLiveContext({ asset, source, observedAtMs }: { asset: WorkspaceEq
     {asset.isin ? <div><dt>ISIN</dt><dd>{asset.isin}</dd></div> : null}
     {asset.adgmIsin ? <div><dt>ADGM ISIN</dt><dd>{asset.adgmIsin}</dd></div> : null}
     {asset.pausedFeatures && asset.pausedFeatures.length > 0 ? <div><dt>Paused features</dt><dd>{asset.pausedFeatures.join(", ")}</dd></div> : null}
+  </dl>;
+}
+
+const B20_ASSET_ABI = parseAbi([
+  "function decimals() view returns (uint8)",
+  "function balanceOf(address account) view returns (uint256)",
+  "function balanceOfUI(address account) view returns (uint256)",
+  "function uiMultiplier() view returns (uint256)",
+]);
+const baseMainnetReadClient = createPublicClient({ chain: base, transport: http() });
+
+function BaseStockPosition({ asset }: { asset: WorkspaceEquity }) {
+  const owner = useEvmWallet().account;
+  const contract = asset.deployments.find((deployment) => deployment.network === "Base")?.address as Address | undefined;
+  const position = useQuery({ queryKey: ["base-b20-position", contract, owner], enabled: owner !== null && contract !== undefined, retry: false,
+    queryFn: async () => {
+      if (!owner || !contract) throw new Error("Wallet position unavailable.");
+      const [decimals, rawBalance, uiBalance, multiplier] = await Promise.all([
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "decimals" }),
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "balanceOf", args: [owner] }),
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "balanceOfUI", args: [owner] }),
+        baseMainnetReadClient.readContract({ address: contract, abi: B20_ASSET_ABI, functionName: "uiMultiplier" }),
+      ]);
+      return { decimals, rawBalance, uiBalance, multiplier };
+    } });
+  if (!owner) return <p className={styles.caption}>Connect an EVM wallet to read its Base B20 position. Reads are signerless and use Base mainnet.</p>;
+  if (position.isError) return <p className={styles.caption}>Base B20 position is unavailable for this wallet and token.</p>;
+  if (!position.data) return <p className={styles.caption}>Reading Base B20 position.</p>;
+  return <dl className={styles.stats}>
+    <div><dt>Raw B20 balance</dt><dd>{formatUnits(position.data.rawBalance, position.data.decimals)} {asset.symbol}</dd></div>
+    <div><dt>Share-equivalent balance</dt><dd>{formatUnits(position.data.uiBalance, position.data.decimals)}</dd></div>
+    <div><dt>Onchain UI multiplier</dt><dd>{formatUnits(position.data.multiplier, 18)}</dd></div>
   </dl>;
 }
 
@@ -108,6 +143,7 @@ export function EquityCatalogue({ baseUrl }: { baseUrl: string | null }) {
     </div> : isBase ? <div className={styles.equityDetail}>
       <div className={styles.panelHead}><h3>{detail.symbol} / {detail.name}</h3><Link href={`/events?symbol=${encodeURIComponent(detail.underlyingSymbol)}`}>Related events</Link></div>
       <EquityLiveContext asset={detail} source={baseStocks.data?.source ?? null} observedAtMs={baseStocks.data?.observedAtMs ?? null} />
+      <BaseStockPosition asset={detail} />
       <details className={styles.rules}><summary>B20 token contract</summary>
         {detail.deployments.length ? <ul>{detail.deployments.map((deployment) => <li key={`${deployment.network}:${deployment.address}`}>{deployment.network} / <code>{deployment.address}</code></li>)}</ul>
           : <p>No address published.</p>}
