@@ -5,6 +5,7 @@ import type { WorkspaceFeed, WorkspacePerp, WorkspacePerpContext, WorkspacePerpS
 import Link from "next/link";
 import { useState } from "react";
 import { EventOddsChart } from "./event-odds-chart";
+import { LiquidationRiskPanel } from "./liquidation-risk-panel";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 
@@ -86,5 +87,6 @@ export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: strin
         <Link className={styles.eventLink} href={`/events?symbol=${encodeURIComponent(market.symbol)}&perp=${encodeURIComponent(market.symbol)}`}>Compare event odds and market price</Link>
       </div>
     </div> : !catalogue.loading && !catalogue.error ? <p className={styles.notice}>No matching markets.</p> : null}
+    {market ? <LiquidationRiskPanel key={market.symbol} market={market} mark={stats ? Number(stats.markPrice) : null} candles={candles?.entries ?? null} /> : null}
   </section>;
 }
