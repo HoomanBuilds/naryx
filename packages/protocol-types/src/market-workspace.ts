@@ -60,6 +60,15 @@ export interface WorkspaceEquity {
   readonly issuerSession: string | null;
   readonly classification: string | null;
   readonly deployments: readonly { readonly network: string; readonly address: string }[];
+  readonly description?: string | null;
+  readonly multiplier?: string | null;
+  readonly totalSupply?: string | null;
+  readonly isin?: string | null;
+  readonly adgmIsin?: string | null;
+  readonly pausedFeatures?: readonly number[];
+  readonly navPrice?: string | null;
+  readonly navPriceUpdatedAtMs?: number | null;
+  readonly firstMintDateMs?: number | null;
 }
 
 export interface WorkspaceHeadline {

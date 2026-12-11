@@ -37,6 +37,8 @@ const OFFICIAL_NEWS = [
   { source: 'Bureau of Labor Statistics', url: 'https://www.bls.gov/feed/empsit.rss', releaseSeries: 'employment' },
 ] as const;
 const XSTOCKS = 'https://api.xstocks.fi/api/v2/public/assets';
+const BASE_TOKENIZED_STOCKS = 'https://api.coinbase.com/v1/tokenized-stocks';
+const BASE_TOKENIZED_STOCKS_MAX_PAGES = 10;
 const XSTOCKS_CATALOGUE_PAGES = 24;
 const XSTOCKS_PAGE_CONCURRENCY = 4;
 const PHOENIX = 'https://perp-api.phoenix.trade';
@@ -245,6 +247,38 @@ function ondoAsset(value: unknown): WorkspaceEquity | null {
     classification: string(tags.instrumentType) ?? string(tags.assetClass), deployments };
 }
 
+function finiteNumberString(value: unknown): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : null;
+}
+
+function baseCoinbaseStock(value: unknown): WorkspaceEquity | null {
+  const row = record(value);
+  const symbol = string(row.symbol);
+  const name = string(row.name);
+  const address = string(row.contract_address);
+  const decimals = row.decimals;
+  if (!symbol || symbol.length > 32 || !name || name.length > 200 || !address || !/^0x[a-fA-F0-9]{40}$/.test(address)
+    || typeof decimals !== 'number' || !Number.isSafeInteger(decimals) || decimals < 0 || decimals > 255) return null;
+  const pausedFeatures = array(row.paused_features).flatMap((entry) => typeof entry === 'number' && Number.isSafeInteger(entry) ? [entry] : []);
+  return {
+    symbol, name,
+    underlyingSymbol: symbol.length > 1 && symbol.endsWith('c') ? symbol.slice(0, -1) : symbol,
+    issuerHalted: pausedFeatures.length > 0,
+    issuerSession: null,
+    classification: 'Tokenized stock (B20)',
+    deployments: [{ network: 'Base', address }],
+    description: string(row.description),
+    multiplier: finiteNumberString(row.multiplier),
+    totalSupply: finiteNumberString(row.total_supply),
+    isin: string(row.isin),
+    adgmIsin: string(row.adgm_isin),
+    pausedFeatures,
+    navPrice: finiteNumberString(row.nav_price),
+    navPriceUpdatedAtMs: time(row.nav_price_updated_at),
+    firstMintDateMs: time(row.first_mint_date),
+  };
+}
+
 function perp(value: unknown): WorkspacePerp | null {
   const row = record(value);
   const metadata = record(row.metadata);
@@ -445,6 +479,30 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
   return {
     perps,
     equities,
+    async baseStocks(): Promise<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }> {
+      const assets = new Map<string, WorkspaceEquity>();
+      let observedAtMs = Number.POSITIVE_INFINITY;
+      let pageToken: string | null = null;
+      let complete = false;
+      for (let page = 0; page < BASE_TOKENIZED_STOCKS_MAX_PAGES; page += 1) {
+        const query = new URLSearchParams({ page_size: '500' });
+        if (pageToken !== null) query.set('page_token', pageToken);
+        const data = await fetchRead(`${BASE_TOKENIZED_STOCKS}?${query.toString()}`, 120_000);
+        observedAtMs = Math.min(observedAtMs, data.observedAtMs);
+        const payload = record(JSON.parse(data.body));
+        if (!Array.isArray(payload.tokens)) throw new Error('Base tokenized stocks unavailable');
+        for (const row of payload.tokens) {
+          const asset = baseCoinbaseStock(row);
+          if (asset) assets.set(asset.deployments[0]?.address.toLowerCase() ?? asset.symbol, asset);
+        }
+        const next = string(payload.next_page_token);
+        if (next === null) { complete = true; break; }
+        if (next === pageToken) throw new Error('Base tokenized stocks pagination did not advance');
+        pageToken = next;
+      }
+      return { source: 'Base Tokenized Stocks API', observedAtMs: Number.isFinite(observedAtMs) ? observedAtMs : Date.now(),
+        entries: [...assets.values()].sort((left, right) => left.symbol.localeCompare(right.symbol)), complete };
+    },
     async ondoEquities(): Promise<WorkspaceFeed<WorkspaceEquity> | null> {
       if (!ondoKey) return null;
       const data = await fetchRead(ONDO_METADATA, 300_000);
