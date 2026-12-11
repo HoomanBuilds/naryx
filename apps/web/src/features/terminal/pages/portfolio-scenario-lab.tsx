@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { NaryxApiError, NaryxClient, stressPortfolio, type NormalizedPosition, type WorkspaceFeed,
+import { NaryxApiError, NaryxClient, coverClearsLiquidation, coverLiquidationPrice, isCoverLiquidatable,
+  stressPortfolio, type CoverPosition, type NormalizedPosition, type WorkspaceFeed,
   type WorkspaceOption, type WorkspaceOptionTicker } from "@naryx/sdk";
-import { parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import { formatAtomicAmount } from "../format";
 import { marketAssetLabel } from "../market-label";
 import type { PortfolioIntelligenceRow, PortfolioScenarioGroup } from "./use-portfolio-intelligence";
@@ -211,6 +212,70 @@ function ProtectionPlanner({ baseUrl, group, result, scenario, reductionPercent 
   );
 }
 
+const PRICE_E8 = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,8})?$/;
+const ATOMS = /^(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/;
+const BPS = /^(?:0|[1-9]\d{0,4})$/;
+const LEVERAGE = /^[1-9]\d?(?:\.\d{1,2})?$/;
+
+function priceE8(value: string): bigint | null {
+  if (!PRICE_E8.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole!) * BigInt(10) ** BigInt(8) + BigInt(fraction.padEnd(8, "0"));
+}
+function atoms(value: string, decimals: number): bigint | null {
+  if (!ATOMS.test(value) || (value.split(".")[1]?.length ?? 0) > decimals) return null;
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole!) * BigInt(10) ** BigInt(decimals) + BigInt(fraction.padEnd(decimals, "0"));
+}
+
+function LiquidationCoverCheck({ group }: { group: PortfolioScenarioGroup }) {
+  const [direction, setDirection] = useState<"up" | "down">("up");
+  const [margin, setMargin] = useState("100");
+  const [leverage, setLeverage] = useState("10");
+  const [entry, setEntry] = useState("100");
+  const [maintenance, setMaintenance] = useState("250");
+  const [level, setLevel] = useState("93");
+  const decimals = group.accountingAsset.decimals;
+  const symbol = marketAssetLabel(group.accountingAsset.assetId).toUpperCase();
+  const marginAtoms = atoms(margin, decimals);
+  const leverageBps = LEVERAGE.test(leverage) ? BigInt(Math.round(Number(leverage) * 100)) * BigInt(100) : null;
+  const entryE8 = priceE8(entry);
+  const maintenanceBps = BPS.test(maintenance) ? BigInt(maintenance) : null;
+  const levelE8 = priceE8(level);
+  const position: CoverPosition | null = marginAtoms !== null && marginAtoms > BigInt(0)
+    && leverageBps !== null && leverageBps >= BigInt(10_000) && leverageBps <= BigInt(200_000)
+    && entryE8 !== null && entryE8 > BigInt(0) && maintenanceBps !== null && maintenanceBps <= BigInt(10_000)
+    ? { direction, marginAtoms, notionalAtoms: (marginAtoms * leverageBps) / BigInt(10_000),
+      entryPriceE8: entryE8, maintenanceBps } : null;
+  const liq = position === null ? null : coverLiquidationPrice(position);
+  const clears = position !== null && levelE8 !== null ? coverClearsLiquidation(position, levelE8) : null;
+  const liquidatableNow = position !== null && levelE8 !== null ? isCoverLiquidatable(position, levelE8) : null;
+  return (
+    <div className={`${styles.cardBody} ${styles.lifecycleForm}`} aria-labelledby="cover-check-title">
+      <div className={styles.subhead}>
+        <h3 id="cover-check-title">Liquidation cover check</h3>
+        <p>Proves that any price which liquidates a leveraged position has first touched the hedge level. This is the exact boundary check a refund or protective payout must satisfy.</p>
+      </div>
+      <div className={styles.scenarioGrid}>
+        <label className={styles.field}><span>Direction</span><select value={direction} onChange={(e) => setDirection(e.target.value === "down" ? "down" : "up")}>
+          <option value="up">Long</option><option value="down">Short</option>
+        </select></label>
+        <label className={styles.field}><span>Margin ({symbol})</span><input inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} aria-invalid={marginAtoms === null} /></label>
+        <label className={styles.field}><span>Leverage (1x to 20x)</span><input inputMode="decimal" value={leverage} onChange={(e) => setLeverage(e.target.value)} aria-invalid={leverageBps === null} /></label>
+        <label className={styles.field}><span>Entry price</span><input inputMode="decimal" value={entry} onChange={(e) => setEntry(e.target.value)} aria-invalid={entryE8 === null} /></label>
+        <label className={styles.field}><span>Maintenance (bps)</span><input inputMode="numeric" value={maintenance} onChange={(e) => setMaintenance(e.target.value)} aria-invalid={maintenanceBps === null} /></label>
+        <label className={styles.field}><span>Hedge level</span><input inputMode="decimal" value={level} onChange={(e) => setLevel(e.target.value)} aria-invalid={levelE8 === null} /></label>
+      </div>
+      <div className={styles.scenarioResults}>
+        <div><span>Display liquidation price</span><strong>{liq === null ? "Unavailable" : formatUnits(liq, 8)}</strong></div>
+        <div><span>Liquidatable at hedge level</span><strong>{liquidatableNow === null ? "Unavailable" : liquidatableNow ? "Yes" : "No"}</strong></div>
+        <div><span>Liquidation clears hedge level</span><strong>{clears === null ? "Enter valid terms" : clears ? "Proven" : "Not proven"}</strong></div>
+      </div>
+      <p className={styles.evidenceNote}>A proven check means liquidation cannot occur before the hedge level is touched. This is a local proof over the entered terms; it does not sign or submit a hedge.</p>
+    </div>
+  );
+}
+
 export function PortfolioScenarioLab({ rows, baseUrl }: { rows: readonly PortfolioIntelligenceRow[]; baseUrl: string | null }) {
   const withRisk = rows.filter((row) => row.scenarioGroups.length > 0);
   const [strategyId, setStrategyId] = useState("");
@@ -345,6 +410,7 @@ export function PortfolioScenarioLab({ rows, baseUrl }: { rows: readonly Portfol
           reductionPercent={reductionPercent}
         />
       ) : null}
+      {group !== null ? <LiquidationCoverCheck key={group.accountingAsset.assetId} group={group} /> : null}
       {baseUrl !== null && selected !== null ? (
         <div className={`${styles.cardBody} ${styles.lifecycleForm}`}>
           <div className={styles.subhead}>
