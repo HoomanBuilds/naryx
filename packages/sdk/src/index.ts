@@ -149,6 +149,8 @@ export { BASE_SEPOLIA_SPOT_V1, BASE_SEPOLIA_AAVE_USDC_SPOT_V1, BASE_SPOT_FACTORY
   BASE_SPOT_QUOTER_ABI, BASE_SPOT_ROUTER_ABI, aaveCrossAssetSwapTransaction,
   baseSepoliaSpotAssets, baseSepoliaSpotTransaction, ARBITRUM_SEPOLIA_SPOT_V1, testnetSpotAssets, testnetSpotTransaction,
   type BaseSpotSide, type TestnetSpotMarket } from './base-sepolia-spot.js';
+export { coverClearsLiquidation, coverEquity, coverLiquidationPrice, coverMaintenance, coverPnl, isCoverLiquidatable,
+  type CoverDirection, type CoverPosition } from './liquidation-cover.js';
 export {
   stressPortfolio,
   type AssetRef,
