@@ -1049,6 +1049,10 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.fundingMarkets().catch(() => { throw new RequestError(503, 'RATES_UNAVAILABLE', 'Funding-rate markets are unavailable.'); });
     }
+    if (path === '/v1/workspace/option-underlyings') {
+      onlyParams(url, []);
+      return workspace.optionUnderlyings().catch(() => { throw new RequestError(503, 'OPTIONS_UNAVAILABLE', 'Derive option underlyings are unavailable.'); });
+    }
     if (path === '/v1/workspace/options') {
       onlyParams(url, ['currency', 'page', 'network']);
       const currency = url.searchParams.get('currency') ?? '';

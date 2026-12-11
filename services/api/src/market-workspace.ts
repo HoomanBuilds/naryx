@@ -10,6 +10,7 @@ import type {
   WorkspaceFundingMarket,
   WorkspaceHeadline,
   WorkspaceOption,
+  WorkspaceOptionUnderlying,
   WorkspaceOptionTicker,
   WorkspaceOutcomeDepth,
   WorkspaceOutcomeMarket,
@@ -634,6 +635,19 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
         || a.expiresAtMs - b.expiresAtMs || a.id.localeCompare(b.id));
       return { entries, pages: typeof pages === 'number' && Number.isSafeInteger(pages) && pages >= 0 ? pages : 1,
         source: testnet ? 'Derive Testnet' : 'Derive', observedAtMs: data.observedAtMs };
+    },
+    async optionUnderlyings(): Promise<WorkspaceFeed<WorkspaceOptionUnderlying>> {
+      const data = await fetchRead(`${DERIVE}get_all_currencies`, 300_000, '{}');
+      const decoded = record(JSON.parse(data.body));
+      if (!Array.isArray(decoded.result)) throw new Error('Derive currencies unavailable');
+      const decimal = (value: unknown) => typeof value === 'string' && /^\d{1,24}(?:\.\d{1,24})?$/.test(value) ? value : null;
+      const entries = decoded.result.flatMap((value) => {
+        const row = record(value);
+        const currency = string(row.currency);
+        if (!currency || !/^[A-Z0-9]{1,16}$/.test(currency) || row.option === null || typeof row.option !== 'object') return [];
+        return [{ currency, spotPrice: decimal(row.spot_price), spotPrice24h: decimal(row.spot_price_24h) }];
+      });
+      return { source: 'Derive', observedAtMs: data.observedAtMs, entries };
     },
     async optionTicker(instrument: string, testnet: boolean): Promise<WorkspaceOptionTicker> {
       const data = await fetchRead(`${testnet ? DERIVE_TESTNET : DERIVE}get_ticker`, 10_000, JSON.stringify({ instrument_name: instrument }));

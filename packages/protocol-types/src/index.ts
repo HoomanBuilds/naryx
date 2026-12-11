@@ -1872,6 +1872,7 @@ export type {
   WorkspaceFeed,
   WorkspaceFundingMarket,
   WorkspaceOption,
+  WorkspaceOptionUnderlying,
   WorkspaceOptionTicker,
   WorkspaceHeadline,
   WorkspaceLogo,

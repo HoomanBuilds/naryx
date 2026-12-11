@@ -178,6 +178,12 @@ export interface WorkspaceOption {
   readonly active: boolean;
 }
 
+export interface WorkspaceOptionUnderlying {
+  readonly currency: string;
+  readonly spotPrice: string | null;
+  readonly spotPrice24h: string | null;
+}
+
 export interface WorkspaceOptionTicker {
   readonly observedAtMs: number;
   readonly bid: string | null;
