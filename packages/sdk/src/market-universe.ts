@@ -42,6 +42,7 @@ export interface MarketUniverseInput {
 
 const ALIASES: Readonly<Record<string, string>> = { WTI: 'WTIOIL', XAUT: 'GOLD' };
 const INDEXES: Readonly<Record<string, string>> = { US500: 'US 500 index', US100: 'US 100 index' };
+const NAMES: Readonly<Record<string, string>> = { BRENTOIL: 'Brent crude oil' };
 const COMMODITIES = new Set(['GOLD', 'SILVER', 'COPPER', 'WTIOIL', 'BRENTOIL']);
 const ETF_NAME = /\bETFs?\b/i;
 
@@ -55,8 +56,12 @@ function finite(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function canonical(ticker: string): string {
-  const upper = ticker.trim().toUpperCase();
+function ticker(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+function aliased(value: string): string {
+  const upper = ticker(value);
   return ALIASES[upper] ?? upper;
 }
 
@@ -79,8 +84,7 @@ function blank(ticker: string, name: string, assetClass: UniverseClass): Draft {
  */
 export function buildMarketUniverse(input: MarketUniverseInput): MarketUniverseRow[] {
   const rows = new Map<string, Draft>();
-  const row = (ticker: string, name: string, assetClass: UniverseClass) => {
-    const key = canonical(ticker);
+  const row = (key: string, name: string, assetClass: UniverseClass) => {
     let current = rows.get(key);
     if (!current) {
       current = blank(key, name, assetClass);
@@ -91,7 +95,7 @@ export function buildMarketUniverse(input: MarketUniverseInput): MarketUniverseR
 
   const stats = new Map((input.stats ?? []).map((entry) => [entry.symbol.toUpperCase(), entry]));
   for (const perp of input.perps ?? []) {
-    const current = row(perp.symbol, perp.name, perpClass(perp));
+    const current = row(ticker(perp.symbol), perp.name, perpClass(perp));
     if (current.perp) continue;
     current.perp = perp.symbol;
     current.name = perp.name;
@@ -116,7 +120,7 @@ export function buildMarketUniverse(input: MarketUniverseInput): MarketUniverseR
     for (const equity of list ?? []) {
       if (!equity.underlyingSymbol) continue;
       const name = equity.name.replace(/\s+xStock$/i, '').trim() || equity.underlyingSymbol;
-      const current = row(equity.underlyingSymbol, name, ETF_NAME.test(equity.name) ? 'etf' : 'stock');
+      const current = row(ticker(equity.underlyingSymbol), name, ETF_NAME.test(equity.name) ? 'etf' : 'stock');
       if (current[field]) continue;
       current[field] = equity.symbol;
       current.iconUrl ??= equity.iconUrl ?? null;
@@ -125,7 +129,7 @@ export function buildMarketUniverse(input: MarketUniverseInput): MarketUniverseR
   }
 
   for (const option of input.optionUnderlyings ?? []) {
-    const key = canonical(option.currency);
+    const key = aliased(option.currency);
     const known = rows.get(key);
     const current = known ?? row(key, INDEXES[key] ?? key, INDEXES[key] ? 'index' : COMMODITIES.has(key) ? 'commodity' : 'crypto');
     current.optionCurrency ??= option.currency;
@@ -138,8 +142,8 @@ export function buildMarketUniverse(input: MarketUniverseInput): MarketUniverseR
 
   for (const market of input.fundingMarkets ?? []) {
     if (!market.underlying) continue;
-    const key = canonical(market.underlying);
-    row(key, key, COMMODITIES.has(key) ? 'commodity' : 'crypto').rateMarkets += 1;
+    const key = aliased(market.underlying);
+    row(key, NAMES[key] ?? key, COMMODITIES.has(key) ? 'commodity' : 'crypto').rateMarkets += 1;
   }
 
   const output = [...rows.values()].map((entry) => ({

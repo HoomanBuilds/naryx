@@ -31,6 +31,7 @@ test('classifies ETFs, FX, commodities, indexes and aliased option and rate unde
     perps: [perp('SPY', 'S&P 500', 'equities', { tags: ['etf'] }), perp('EURUSD', 'Euro', 'fx'), perp('GOLD', 'Gold', 'commodities'),
       perp('BTC', 'Bitcoin', 'crypto')],
     xstocks: [equity('EWJx', 'EWJ', 'iShares MSCI Japan ETF xStock'), equity('TSLAx', 'TSLA', 'Tesla xStock')],
+    baseStocks: [equity('WTIc', 'WTI', 'W&T Offshore')],
     optionUnderlyings: [{ currency: 'XAUT', spotPrice: '3700', spotPrice24h: null }, { currency: 'US500', spotPrice: '6000', spotPrice24h: '5940' },
       { currency: 'BTC', spotPrice: null, spotPrice24h: null }],
     fundingMarkets: [
@@ -43,7 +44,8 @@ test('classifies ETFs, FX, commodities, indexes and aliased option and rate unde
     ],
   });
   const by = new Map(rows.map((row) => [row.ticker, row]));
-  assert.deepEqual([...by.keys()].sort(), ['BRENTOIL', 'BTC', 'EURUSD', 'EWJ', 'GOLD', 'SPY', 'TSLA', 'US500']);
+  assert.deepEqual([...by.keys()].sort(), ['BRENTOIL', 'BTC', 'EURUSD', 'EWJ', 'GOLD', 'SPY', 'TSLA', 'US500', 'WTI']);
+  assert.deepEqual([by.get('WTI')?.assetClass, by.get('WTI')?.baseStock, by.get('BRENTOIL')?.name], ['stock', 'WTIc', 'Brent crude oil']);
   assert.deepEqual(['SPY', 'EURUSD', 'GOLD', 'BTC', 'EWJ', 'TSLA', 'US500', 'BRENTOIL'].map((ticker) => by.get(ticker)?.assetClass),
     ['etf', 'fx', 'commodity', 'crypto', 'etf', 'stock', 'index', 'commodity']);
   assert.equal(by.get('GOLD')?.optionCurrency, 'XAUT');
