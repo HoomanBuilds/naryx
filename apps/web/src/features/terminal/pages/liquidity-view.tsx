@@ -39,6 +39,31 @@ function short(value: string): string {
   return value.length > 24 ? `${value.slice(0, 14)}...${value.slice(-6)}` : value;
 }
 
+function MakerQuoteReadiness({ snapshot }: { snapshot: MakerOperationsSnapshot }) {
+  const now = snapshot.asOfValue;
+  const activeCap = snapshot.capacities.filter((cap) => cap.state === "ACTIVE" && cap.remainingAtoms > BigInt(0));
+  const totalRemaining = activeCap.reduce((sum, cap) => sum + cap.remainingAtoms, BigInt(0));
+  const levels = snapshot.shards.flatMap((shard) => shard.quoteLevels.map((level) => ({ shard, level })));
+  const fresh = levels.filter(({ level }) => level.validUntilValue > now);
+  const funded = fresh.filter(({ shard }) => shard.availableCapacity > BigInt(0));
+  const expired = levels.filter(({ level }) => level.validUntilValue <= now);
+  return <section className={styles.card} aria-labelledby="maker-readiness-title">
+    <div className={styles.cardHead}><div>
+      <h2 id="maker-readiness-title">Quote readiness</h2>
+      <p>Read-only check of whether displayed depth is fresh and backed by remaining capacity. Publishing or cancelling quotes is done by the solver process, not this console.</p>
+    </div><span className={expired.length === 0 && funded.length > 0 ? styles.pillOk : styles.pillWarn}>
+      {expired.length === 0 && funded.length > 0 ? "Ready" : "Review required"}</span></div>
+    <div className={styles.summary} aria-label="Maker readiness summary">
+      <div><span>Fresh levels</span><strong>{fresh.length}/{levels.length}</strong><small>valid after as-of time</small></div>
+      <div><span>Funded levels</span><strong>{funded.length}</strong><small>from capacity with remaining atoms</small></div>
+      <div><span>Expired levels</span><strong>{expired.length}</strong><small>not executable</small></div>
+      <div><span>Remaining capacity</span><strong>{number(totalRemaining)}</strong><small>across active scopes</small></div>
+    </div>
+    {activeCap.length === 0 ? <p className={styles.notice}>No active capacity scope has remaining atoms, so displayed depth is not funded.</p> : null}
+    {expired.length > 0 ? <p className={styles.notice}>{expired.length} quoted level(s) expired at or before the snapshot time and must be refreshed by the solver.</p> : null}
+  </section>;
+}
+
 export function LiquidityView() {
   const { privateApiBaseUrl, privateProvider } = useTerminal();
   const [request, setRequest] = useState(0);
