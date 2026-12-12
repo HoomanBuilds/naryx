@@ -105,6 +105,7 @@ export const STOCK_VAULT_REGISTRY_ABI = parseAbi([
 
 export interface StockDeployment {
   readonly chainId: number;
+  readonly deploymentStartBlock?: bigint;
   readonly usdc: `0x${string}`;
   readonly relay: `0x${string}`;
   readonly issuer: `0x${string}`;
