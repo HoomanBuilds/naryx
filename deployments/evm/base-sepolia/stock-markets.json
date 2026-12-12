@@ -1,0 +1,140 @@
+{
+  "chainId": 84532,
+  "isolatedPerp": "0xd5490d549341369Cb24103D8D8f6331E81122857",
+  "oracleAuthority": "0xD998236144F1180147971c91f180350EC036E161",
+  "priceRelay": "0x967686C35139D27A5b02f59CAe8d485F78400e2A",
+  "quoter": "0xF926fE7d5a696aAB70c6A72e22C511015120209b",
+  "refundRouter": "0x04Ad98c1C001C5b270d1Dc45e240Cd38BF8Ab23F",
+  "stockIssuer": "0x5758cBa50F8Ad0Ad62841F392B80DC008Ce08a06",
+  "tokens": {
+    "AAPL": "0x4589b3DC6fC4a54045ff0d8e439027A0628164F8",
+    "AMZN": "0x251Eda29aC6a17B0EE2D55fF8cb9bca64fc8686B",
+    "EURUSD": "0xB65f3E1d212Bd2b29139Ea039eC890b6eFf6E08E",
+    "GOLD": "0x9e5a06630c96D7D2435617E40166f4c9A46484Cd",
+    "GOOGL": "0x0fe3C9994f60592dBa30ba36F2b6E846d6765C27",
+    "META": "0x48A5432e66873e1BF8D04F07A9d9F89F6bfA8723",
+    "MSFT": "0x9d97A96a5cC1da8d0a2b132829Be0239Ca59fba2",
+    "NVDA": "0xB1F8F3dd3081F0731441bE0ea3ab9f233638F013",
+    "QQQ": "0x372B6af877F686686c7Eb994847B74F505A330cA",
+    "SPY": "0x1eBEb0F6188aC3c7b0C2Ac23c6e9993C41cA9640",
+    "TSLA": "0x45EBBA7588aBba889291F83cF2590E62806002Cf",
+    "WTIOIL": "0x0A204447dC2fB79a24D23b2db293D7ab09aE2F05"
+  },
+  "touchCover": "0x6eBC600CaA027E546Bb2B1D9B0F4F47f543B091e",
+  "underwriterPool": "0x674E76ADF9159E23fa2FF50cAC8708be2b75747D",
+  "usdc": "0x0524aa3adb115c9D8845046D1977C82C10F2a73d",
+  "vaultRegistry": "0xd8406895194b50d4B2587D267386ee3F8C17f522",
+  "vaults": {
+    "AAPL": "0xd01946Ea347C9C636602251fD5580621cf9317E5",
+    "AMZN": "0xf93df9541D6fE188d84064eaACAD3e6aBd26897d",
+    "EURUSD": "0x759368178849A9C39915Fc468Bf83E00065C44C0",
+    "GOLD": "0xd956695480819643Ef2D9aD9B2680b3A8Fa6F0a6",
+    "GOOGL": "0xA846180BAe63567e35837f04de4410709611ED90",
+    "META": "0x93b6c025f75e7e667282a52688708A195df03b08",
+    "MSFT": "0xe265345DEB6b9e01f8cf775B6FdaBcEb25351251",
+    "NVDA": "0xED4A12cEE66B063c719288fAf0eC7D5C87A8FA57",
+    "QQQ": "0x48c822B721064aB7308ef603d1ca1AA85336138d",
+    "SPY": "0xA6B2FDcB59A5d4E372a80bC592B7029c210BFc67",
+    "TSLA": "0xedE4d36D4D978899Fb55AE7AC6d9ECa2Ce19537a",
+    "WTIOIL": "0xf94FF1cd50b366597279B92284a9e8E57FE4aDa5"
+  },
+  "environment": "testnet",
+  "deploymentStartBlock": 70913809,
+  "deploymentEndBlock": 70915813,
+  "setupRepairs": [
+    {
+      "replaces": "0x7ba69d1c3b48317b2085d93d25e2b42fb2a5ea1b7d72bb5947efa3bace4186e8",
+      "hash": "0xb01b7f2f40a25258100974b439c8f92467cbc708d836576f88d980b1592ef1eb",
+      "blockNumber": 70915773
+    },
+    {
+      "replaces": "0x22aa033aacd7592637cbca90a4cc47959003b1e004acab63ea3e5396243d34c9",
+      "hash": "0x0c83a1e55ab7a91d22d11c856c7e598c96836e2510f2d55b9bc9f66530f44f5f",
+      "blockNumber": 70915790
+    },
+    {
+      "replaces": null,
+      "hash": "0xfe3af2984c4e522ab7a3af60f28b044b63e4e73cc1f15fa42cf33494790dc938",
+      "blockNumber": 70915813
+    }
+  ],
+  "relayRuntimeCodeHash": "0xf991f9093f057d018a2c2cabfeb618c8943abada05b34c7e9f02ba6b14786904",
+  "contracts": {
+    "usdc": {
+      "address": "0x0524aa3adb115c9D8845046D1977C82C10F2a73d",
+      "runtimeCodeHash": "0x0c5cae2c1b4932366c85d8bedc7a831bd8969a2428af07754dae63aca90880ca",
+      "transaction": "0xdbeebc3bf154ee4fbec123b17bdb1e7919e091db45f6b0a8752c6aad21ecc126",
+      "blockNumber": 70913809
+    },
+    "priceRelay": {
+      "address": "0x967686C35139D27A5b02f59CAe8d485F78400e2A",
+      "runtimeCodeHash": "0xf991f9093f057d018a2c2cabfeb618c8943abada05b34c7e9f02ba6b14786904",
+      "transaction": "0x292d4ba89a154a7815291556d7f2278bae38ad82ca77b05980d7a2004adccbc2",
+      "blockNumber": 70913827
+    },
+    "stockIssuer": {
+      "address": "0x5758cBa50F8Ad0Ad62841F392B80DC008Ce08a06",
+      "runtimeCodeHash": "0xa7cc1c40abe299c018c1b587f4fd3c4694e9d2f46e4d4f3973dc127bc5680087",
+      "transaction": "0x3628453756eca948c66d09391a92a039a36fb3521e999011c93b34b646ac5f9b",
+      "blockNumber": 70913847
+    },
+    "isolatedPerp": {
+      "address": "0xd5490d549341369Cb24103D8D8f6331E81122857",
+      "runtimeCodeHash": "0x17cf8f5fc97192a991f4295aff039c89700d8a0f311931baebf1ccf36b06dadc",
+      "transaction": "0xe5cadadef681d44745c691047fe03b32ad01c0bf55cd169637ff877b29bb34b2",
+      "blockNumber": 70913859
+    },
+    "touchCover": {
+      "address": "0x6eBC600CaA027E546Bb2B1D9B0F4F47f543B091e",
+      "runtimeCodeHash": "0xadc4bec8f3b038602759c8b5e8df74d48f5b5a80144417bae4727bfea7d9f0cc",
+      "transaction": "0xb4354df806429fa97a450ad87423024b34159e1389bf80b18a94814c7486a155",
+      "blockNumber": 70913872
+    },
+    "underwriterPool": {
+      "address": "0x674E76ADF9159E23fa2FF50cAC8708be2b75747D",
+      "runtimeCodeHash": "0x3062fa78f8d9e0cd49a7123e8cfa5b5f7acb579c45f56f16d73c275abf69a9e6",
+      "transaction": "0x5acacc62beee88ed9d4022e65a815e5557abb6c3fcd541d2fda26a9f858facbe",
+      "blockNumber": 70913891
+    },
+    "refundRouter": {
+      "address": "0x04Ad98c1C001C5b270d1Dc45e240Cd38BF8Ab23F",
+      "runtimeCodeHash": "0x07a6f798a619d99e1000e7fc8f36e9e88c85f2d100dbc2a372bbbd86b5aff51b",
+      "transaction": "0xd48792e6e5cd3fbd94a693d281e8a7bea42a5abb885cbff73615188b2245f2e7",
+      "blockNumber": 70913922
+    },
+    "vaultRegistry": {
+      "address": "0xd8406895194b50d4B2587D267386ee3F8C17f522",
+      "runtimeCodeHash": "0xa2732d8b4913e1a90bad734b4a57fc8b2239442643ba5d1ccf79d780a476ba24",
+      "transaction": "0x987014399ee7eef15c88c56e27d6fea467b295be88ad785601ea1c88699807b1",
+      "blockNumber": 70913932
+    }
+  },
+  "tokenRuntimeCodeHashes": {
+    "AAPL": "0x61b2c1add631cc66464b7a2aa20e8ef9e2b245adb67360bd846e0fabba565d09",
+    "AMZN": "0x727a2f4bdee0e5c49790fb659bea1be27258633da5ee2b5e065770e1e9a243d8",
+    "EURUSD": "0x8eb5857b8f3d0bc8101ef891980e3c606d01773aad77ebe8ef2966595b13ef50",
+    "GOLD": "0x542dc0c4c0cf56e23e36e0553d343c5484551035bf44e19b73615a56ba226fe5",
+    "GOOGL": "0xef0ad26c30f7d42d1a207a32e682c366aa860dbf754cfb277ec91e3323e95602",
+    "META": "0x211529d8d863c67ef4deeee3a015f345606b1a129559bedd9690f820094ab405",
+    "MSFT": "0x47ed372db479d1ff9a9ab7444c3f1cbb40909e72c217e7994fc1ff316989b4da",
+    "NVDA": "0xf9f27e0f50d0f08722601e4cca73d81d02c481e643883e5e7d92449de8868a61",
+    "QQQ": "0xd5cf33e1e6b72585a0f9bbed117a5ce4eef62036e63324850887b7d642721d34",
+    "SPY": "0xd1e8cb2f2d8cd1b4813adba749ed00851247c320f2b9d259e6800fe8fcc62947",
+    "TSLA": "0x41a6f2780e35530ece23a5ea33782a89ea54d46916d8f71824d5ef0a7576d236",
+    "WTIOIL": "0xfe0821d9df742f766936acf2be1c5da0a4f644fef5e5c7c3e1bc4e5878f676fa"
+  },
+  "vaultRuntimeCodeHashes": {
+    "AAPL": "0x604b6549b292f1b7b0007a944e703a5ad2ce1a0021a94e61320e39421203fbcc",
+    "AMZN": "0x2ebc46453ad265d10e6a390f13fe706ed9dbd7b54c040b655852694b0b0f5e07",
+    "EURUSD": "0xc4e393177443efd31326bc1686d56cc4de6cf39bda8aab9dcc16adf529d6106c",
+    "GOLD": "0x0dd2d470b32a0efde76a90013c47ed772aff6d71f41745b71c5e9199cd46953f",
+    "GOOGL": "0x188b4324d5d4c119dcc337446836d455e3e4a7fb371d5b053900eab1578c6a52",
+    "META": "0x0d777b699602313a9a5a0d3622da451af3be63afe376b6524e5a81993f1b8a3f",
+    "MSFT": "0x469430c8b913951d62b8e608f5e3e14d54e74de9e8baa1bfdf8ce20d1bd0bfe6",
+    "NVDA": "0xce9aa507543cc7c482aff6d1702bf9f398c5d8d972d1e00ad4fcb03ddc63d340",
+    "QQQ": "0xb7fe1e61053b907ebe7cebf927c1c500325563d0f71e191febbadb6528d8668a",
+    "SPY": "0xbeac803049fd5e1fb4468b9f4b1ff1cfb7bcb51f2e7221c6cbd1aeccbef4ab09",
+    "TSLA": "0x6682ab620eabf20c3fb375e3924c1502d573af96165540f25c97d1217d5ee736",
+    "WTIOIL": "0xe1b2054933da8a31ca9bf9dfdcaba98c18655235aad934fec48b9307d053d4bb"
+  }
+}
