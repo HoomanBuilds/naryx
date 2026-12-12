@@ -200,3 +200,5 @@ export { buildMarketUniverse, type MarketUniverseInput, type MarketUniverseRow, 
 export { realizedVolatility, touchCoverPremium, touchProbability } from './touch-probability.js';
 export { COVER_DIRECTION, COVER_QUOTE_TYPES, coverQuoteDigest, coverQuoteTypedData, coverWindow, priceCoverQuote, stockSymbol, type CoverQuote,
   type CoverTouchDirection, type PriceCoverInput } from './stock-cover.js';
+export { COVER_OUTCOME, COVER_QUOTE_COMPONENTS, REFUND_ROUTER_ABI, STOCK_ISSUER_ABI, STOCK_PERP_ABI, STOCK_POSITION_STATUS, STOCK_RELAY_ABI, STOCK_SIDE,
+  STOCK_TOKEN_ABI, TEST_USDC_ABI, TOUCH_COVER_ABI, type StockDeployment } from './stock-contracts.js';
