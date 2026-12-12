@@ -548,8 +548,7 @@ function PerpTicket({ ticker, data, mark, volatility, gate, onOpen }: {
       <Row label="Open fee">{fee > ZERO ? usd(fee) : "-"}</Row>
       {refund ? <Row label="Refund cover" hint={premium ? premium.probability < 0.0001 ? "Under 0.01% chance it pays" : `${(premium.probability * 100).toFixed(premium.probability < 0.01 ? 2 : 1)}% chance it pays` : "Priced when you open"}>
         {premium?.atoms != null ? `about ${usd(premium.atoms)}` : "-"}</Row> : null}
-      <Row label={refund ? "Lose if liquidated" : "Most you can lose"}>
-        {marginAtoms > ZERO ? refund ? usd(fee + (premium?.atoms ?? ZERO)) : usd(marginAtoms + fee) : "-"}</Row>
+      <Row label="Est. loss if liquidated">{loss === null ? "-" : usd(loss)}</Row>
     </div>
   </div>;
 }
