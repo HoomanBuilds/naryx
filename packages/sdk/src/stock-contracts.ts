@@ -77,6 +77,32 @@ export const REFUND_ROUTER_ABI = parseAbi([
   'function coversOfPosition(uint256 positionId) view returns (uint256[])',
 ]);
 
+export const STOCK_VAULT_ABI = parseAbi([
+  'struct Loan { address borrower; uint256 positionId; uint256 pledgedShares; uint256 principal; bool open; }',
+  'struct Nav { uint256 tokenValue; uint256 buffer; uint256 locked; uint256 hedgeValue; uint256 loans; uint256 total; uint256 markE8; }',
+  'event MarginOpened(uint256 indexed loanId, address indexed borrower, uint256 indexed positionId, uint256 pledgedShares, uint256 principalAtoms)',
+  'function deposit(uint256 tokenAmount, uint256 minShares) returns (uint256 shares)',
+  'function withdraw(uint256 shares, uint256 minValue) returns (uint256 tokensOut, uint256 usdcOut)',
+  'function marginOpen(uint256 pledgedShares, uint8 side, uint256 leverageBps) returns (uint256 loanId)',
+  'function marginClose(uint256 loanId)',
+  'function marginSettle(uint256 loanId)',
+  'function navBreakdown() view returns (Nav)',
+  'function claimOf(address holder) view returns (uint256)',
+  'function getLoan(uint256 loanId) view returns (Loan)',
+  'function sharesOf(address holder) view returns (uint256)',
+  'function pledgedOf(address holder) view returns (uint256)',
+  'function totalShares() view returns (uint256)',
+  'function ltvBps() view returns (uint256)',
+  'function depositCapAtoms() view returns (uint256)',
+  'function hedgePositionId() view returns (uint256)',
+  'function badDebtAtoms() view returns (uint256)',
+]);
+
+export const STOCK_VAULT_REGISTRY_ABI = parseAbi([
+  'function vaultOf(bytes32 symbol) view returns (address)',
+  'function symbols() view returns (bytes32[])',
+]);
+
 export interface StockDeployment {
   readonly chainId: number;
   readonly usdc: `0x${string}`;
