@@ -235,7 +235,7 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
       {(["base", "arbitrum"] as const).map((value) => <button key={value} type="button" aria-pressed={domain === value} disabled={locked} onClick={() => setDomain(value)}>{NETWORKS[value]}</button>)}
     </div>
     <div className={spot.field}><label htmlFor="spot-amount">You pay {balance !== undefined ? <small>Balance {formatUnits(balance, input.decimals)} {input.symbol}</small> : null}</label>
-      <div><input id="spot-amount" value={size} inputMode="decimal" maxLength={27} disabled={locked} onChange={(e) => updateDraft({ size: e.target.value })} /><em>{input.symbol}</em></div></div>
+      <div className={spot.amountField}><input id="spot-amount" value={size} inputMode="decimal" maxLength={27} disabled={locked} onChange={(e) => updateDraft({ size: e.target.value })} /><em>{input.symbol}</em></div></div>
     <div className={spot.chips} role="group" aria-label="Amount presets">
       {presets.map((value) => <button key={value} type="button" aria-pressed={size === value} disabled={locked} onClick={() => updateDraft({ size: value })}>{value}</button>)}
     </div>

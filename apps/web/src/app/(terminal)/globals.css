@@ -10,6 +10,9 @@
   --line: #2c2c30;
   --line-soft: #242427;
   --line-strong: #424246;
+  --control-border: #66666c;
+  --control-selected: #37373d;
+  --control-selected-border: #737379;
   --text-primary: #f5f4f0;
   --text-secondary: #c2c1bd;
   --text-dim: #969590;

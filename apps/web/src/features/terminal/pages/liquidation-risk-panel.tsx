@@ -82,8 +82,8 @@ export function LiquidationRiskPanel({ market, mark, candles }: {
         <button type="button" aria-pressed={side === "up"} className={ticket.long} onClick={() => setSide("up")}>Long</button>
         <button type="button" aria-pressed={side === "down"} className={ticket.short} onClick={() => setSide("down")}>Short</button>
       </div>
-      <label className={ticket.field}><span>Margin</span><div><input value={margin} inputMode="decimal" maxLength={16} onChange={(event) => setMargin(event.target.value)} /><em>USD</em></div></label>
-      <label className={ticket.field}><span>Leverage</span><div><input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /><em>x</em></div></label>
+      <label className={ticket.field}><span>Margin</span><div className={ticket.amountField}><input aria-label="Margin" value={margin} inputMode="decimal" maxLength={16} onChange={(event) => setMargin(event.target.value)} /><em>USD</em></div></label>
+      <label className={ticket.field}><span>Leverage</span><div className={ticket.amountField}><input aria-label="Leverage" value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /><em>x</em></div></label>
       <div className={ticket.chips} role="group" aria-label="Leverage presets">
         {[2, 5, 10, 20].filter((value) => value <= maxLeverage).map((value) => <button key={value} type="button" aria-pressed={leverage === String(value)} onClick={() => setLeverage(String(value))}>{value}x</button>)}
       </div>

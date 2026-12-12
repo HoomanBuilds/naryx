@@ -746,17 +746,11 @@
 }
 
 .sizeBox {
+  composes: amount from "./pages/order-controls.module.css";
   display: grid;
   gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--field);
   padding: 12px;
   transition: border-color 0.12s;
-}
-
-.sizeBox:focus-within {
-  border-color: var(--line-strong);
 }
 
 .sizeBox label {
@@ -839,8 +833,8 @@
 
 .presets .presetActive,
 .presets .presetActive:hover {
-  border-color: var(--line-strong);
-  background: var(--panel-raised);
+  border-color: var(--control-selected-border);
+  background: var(--control-selected);
   color: var(--text-primary);
 }
 

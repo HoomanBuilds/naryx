@@ -1,0 +1,68 @@
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.sides button,
+.presets button {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: var(--panel-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.sides button {
+  min-height: 34px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.presets button {
+  min-height: 32px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sides button:hover:not(:disabled, [aria-pressed="true"]),
+.presets button:hover:not(:disabled, [aria-pressed="true"]) {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+
+.sides button[aria-pressed="true"],
+.presets button[aria-pressed="true"] {
+  border-color: var(--order-selection-border, var(--control-selected-border));
+  background: var(--order-selection-fill, var(--control-selected));
+  color: var(--order-selection-text, var(--text-primary));
+  font-weight: 600;
+}
+
+.sides button:focus-visible,
+.presets button:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.presets button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.amount {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+}
+
+.amount:focus-within {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 1px var(--yellow);
+}
