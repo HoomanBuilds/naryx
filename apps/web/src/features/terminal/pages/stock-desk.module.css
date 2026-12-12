@@ -32,6 +32,11 @@
 .bottom { grid-area: bottom; overflow: auto; border-block-start: 1px solid var(--line-soft); }
 .ticket { grid-area: ticket; min-height: 0; overflow-y: auto; border-inline-start: 1px solid var(--line-soft); }
 
+@media (min-width: 1021px) {
+  .watch, .ticket { contain: size; }
+  .ticket .submit { position: sticky; z-index: 1; inset-block-end: 12px; }
+}
+
 .num, .mono { font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .num { text-align: right; }
 .up { color: var(--up); }
@@ -301,7 +306,9 @@
   .grid { grid-template-areas: "bar" "chart" "ticket" "watch" "bottom"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto clamp(310px, 50dvh, 420px) auto auto auto; }
   .ticket, .watch { border-inline-end: 0; }
   .watch { max-height: 320px; border-block-start: 1px solid var(--line-soft); }
-  .quote { padding-left: 0; border-left: 0; }
+  .bar { gap: 8px 12px; padding: 10px 12px; }
+  .quote { margin-inline-start: auto; padding-left: 0; border-left: 0; }
+  .facts { display: grid; flex: 1 0 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
 }
 
 .table td.actions { display: table-cell; text-align: right; }
