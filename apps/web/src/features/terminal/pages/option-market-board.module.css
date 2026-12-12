@@ -32,18 +32,18 @@
   cursor: pointer;
 }
 .segment button:hover { color: var(--text-primary); }
-.segment button[aria-pressed="true"] { background: var(--panel-raised); color: var(--text-primary); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset; }
+.segment button[aria-pressed="true"] { background: var(--control-selected); color: var(--text-primary); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset; }
 .search { display: flex; gap: 4px; }
 .search input, .select select {
   height: 32px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-small);
-  background: var(--panel);
+  background: var(--panel-raised);
   color: var(--text-primary);
   font-size: 13px;
 }
 .search input { width: 120px; padding: 0 10px; font-family: var(--font-geist-mono), ui-monospace, monospace; }
-.search input:focus, .select select:focus { border-color: var(--line-strong); outline: none; }
+.search input:focus, .select select:focus { border-color: var(--yellow); outline: 1px solid var(--yellow); }
 .search button, .chainFoot button {
   height: 32px;
   border: 1px solid var(--line);
@@ -92,7 +92,7 @@
 }
 .expiries button span { color: var(--text-faint); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10px; }
 .expiries button:hover { color: var(--text-primary); }
-.expiries button[aria-selected="true"] { background: var(--panel-raised); color: var(--text-primary); }
+.expiries button[aria-selected="true"] { background: var(--control-selected); color: var(--text-primary); }
 
 .tableWrap { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -182,7 +182,7 @@
   font-size: 12px;
   text-align: right;
 }
-.inputs input:focus { border-color: var(--line-strong); outline: none; }
+.inputs input:focus { border-color: var(--yellow); outline: 1px solid var(--yellow); }
 
 @media (max-width: 1100px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
@@ -191,3 +191,6 @@
   .spacer { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
+
+.section summary { color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer; }
+.section[open] summary { margin-bottom: 12px; }

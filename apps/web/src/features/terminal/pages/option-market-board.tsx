@@ -124,14 +124,12 @@ function ChainRow({ row, side, spot, selected, network, baseUrl, onSelect }: {
     if (!option) return null;
     return <tr className={styles.row} data-selected={picked || undefined} onClick={pick(option)}>
       <td className={`${styles.num} ${styles.strike}`} {...target(option)}>{strikeText(row.strike)}</td>
-      {[book?.bidSize ?? null, decimal(book?.bid), decimal(book?.ask), book?.askSize ?? null, decimal(book?.mark),
-        decimal(book?.delta, 3), decimal(book?.gamma, 6), decimal(book?.vega, 2), decimal(book?.theta, 2)].map((value, index) =>
+      {[book?.bidSize ?? null, decimal(book?.bid), decimal(book?.ask), book?.askSize ?? null, decimal(book?.mark)].map((value, index) =>
         <td key={index} className={styles.num} data-itm={itm || undefined}><Value>{value}</Value></td>)}
     </tr>;
   }
 
   return <tr className={styles.row} data-selected={callSelected || putSelected || undefined}>
-    {cell(decimal(call?.delta, 3), callItm, callSelected, row.call)}
     {cell(decimal(call?.mark), callItm, callSelected, row.call)}
     {cell(decimal(call?.bid), callItm, callSelected, row.call)}
     {cell(decimal(call?.ask), callItm, callSelected, row.call, true)}
@@ -139,7 +137,6 @@ function ChainRow({ row, side, spot, selected, network, baseUrl, onSelect }: {
     {cell(decimal(put?.bid), putItm, putSelected, row.put, true)}
     {cell(decimal(put?.ask), putItm, putSelected, row.put)}
     {cell(decimal(put?.mark), putItm, putSelected, row.put)}
-    {cell(decimal(put?.delta, 3), putItm, putSelected, row.put)}
   </tr>;
 }
 
@@ -189,8 +186,8 @@ function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; o
   return <>
     <div className={styles.detailHead}>
       <div>
-        <h3>{option.id}</h3>
-        <p>{option.kind === "call" ? "Call" : "Put"} {strikeText(option.strike)} {option.quoteAsset}, {expiryLabel(option.expiresAtMs, true)}</p>
+        <h3>{option.underlying} {strikeText(option.strike)} {option.kind === "call" ? "Call" : "Put"}</h3>
+        <p>{expiryLabel(option.expiresAtMs, true)} · Quoted in {option.quoteAsset}</p>
       </div>
       <Link href={`/events?symbol=${encodeURIComponent(option.underlying)}`}>Related events</Link>
     </div>
@@ -204,24 +201,24 @@ function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; o
         <Row label="Expiry">{new Date(option.expiresAtMs).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC</Row>
         <Row label="Minimum size"><Value>{option.minimumAmount}</Value></Row>
       </dl>
-    </section>
-    <section className={styles.section} aria-label="Greeks">
-      <h4>Greeks</h4>
-      <dl>
-        <Row label="Delta"><Value>{decimal(book?.delta, 4)}</Value></Row>
-        <Row label="Gamma"><Value>{decimal(book?.gamma, 6)}</Value></Row>
-        <Row label="Vega"><Value>{decimal(book?.vega, 4)}</Value></Row>
-        <Row label="Theta"><Value>{decimal(book?.theta, 4)}</Value></Row>
-      </dl>
-      <p className={styles.note}>
+      <p className={styles.note} role="status">
         {!option.active ? "Listed by the venue. Trading has not opened."
           : loading ? "Reading the current bid and ask."
           : error ? "The Derive ticker is unavailable or stale."
           : book ? `Derive ticker from ${new Date(book.observedAtMs).toLocaleTimeString()}${stale ? ", now stale" : ""}.` : "No ticker yet."}
       </p>
     </section>
-    <section className={styles.section} aria-label="Payoff at expiry">
-      <h4>Payoff at expiry</h4>
+    <details className={styles.section}>
+      <summary>Greeks</summary>
+      <dl>
+        <Row label="Delta"><Value>{decimal(book?.delta, 4)}</Value></Row>
+        <Row label="Gamma"><Value>{decimal(book?.gamma, 6)}</Value></Row>
+        <Row label="Vega"><Value>{decimal(book?.vega, 4)}</Value></Row>
+        <Row label="Theta"><Value>{decimal(book?.theta, 4)}</Value></Row>
+      </dl>
+    </details>
+    <details className={styles.section}>
+      <summary>Estimate payoff at expiry</summary>
       <div className={styles.inputs}>
         <label><span>Underlying at expiry</span><input value={scenario} inputMode="decimal" maxLength={37} onChange={(event) => setScenario(event.target.value)} /></label>
         <label><span>Size</span><input value={quantity} inputMode="decimal" maxLength={37} onChange={(event) => setQuantity(event.target.value)} /></label>
@@ -233,8 +230,8 @@ function OptionDetails({ baseUrl, option, network }: { baseUrl: string | null; o
         <Row label="PnL before fees"><Value>{totalPayout === null || totalPremium === null ? null : shown(totalPayout - totalPremium, 36)}</Value></Row>
       </dl>
       {sizeError ? <p className={styles.warn}>{sizeError}</p> : null}
-      <p className={styles.note}>Uses the displayed best ask before fees. Orders and settlement are unavailable in this ticket.</p>
-    </section>
+      <p className={styles.note}>Uses the displayed best ask before fees.</p>
+    </details>
   </>;
 }
 
@@ -253,7 +250,7 @@ export function OptionMarketBoard({ baseUrl, initialCurrency = null }: { baseUrl
 
   const quick = useMemo(() => {
     const listed = (underlyings?.entries ?? []).map((row) => row.currency);
-    return [...PREFERRED.filter((symbol) => listed.includes(symbol)), ...listed.filter((symbol) => !PREFERRED.includes(symbol))].slice(0, 8);
+    return [...PREFERRED.filter((symbol) => listed.includes(symbol)), ...listed.filter((symbol) => !PREFERRED.includes(symbol))];
   }, [underlyings]);
   const underlying = underlyings?.entries.find((row) => row.currency === currency) ?? null;
   const spot = underlying?.spotPrice ? Number(underlying.spotPrice) : null;
@@ -283,44 +280,39 @@ export function OptionMarketBoard({ baseUrl, initialCurrency = null }: { baseUrl
   const fallback = strikes[Math.min(atm, strikes.length - 1)];
   const option = strikes.flatMap((row) => [row.call, row.put]).find((row) => row !== null && row.id === instrument && (side === "all" || row.kind === side))
     ?? (fallback ? (side === "put" ? fallback.put : fallback.call) ?? fallback.put ?? fallback.call : null);
-  const columns = side === "all" ? 9 : 10;
+  const columns = side === "all" ? 7 : 6;
   const reset = () => { select(null); setExpiry(null); setAllStrikes(false); };
-  const choose = (symbol: string) => { setEntry(symbol); setCurrency(symbol); reset(); };
   const partial = data !== null && data.loadedPages < Math.min(data.pages, MAX_PAGES);
 
   return <section className={styles.board} id="options" aria-labelledby="options-title">
     <header className={styles.head}>
       <div>
         <h2 id="options-title">{currency} options</h2>
-        <p>{network === "testnet" ? "Derive Testnet" : "Derive mainnet reference"}, listed contracts by expiry and strike.</p>
+        <p>Compare call and put quotes by expiry and strike. Quotes from Derive are read-only.</p>
       </div>
       <dl className={styles.stats}>
         <div><dt>Index</dt><dd><Value>{spot === null ? null : decimal(underlying?.spotPrice)}</Value></dd></div>
         <div><dt>24h</dt><dd className={change === null ? undefined : change >= 0 ? styles.up : styles.down}>
           <Value>{change === null ? null : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}</Value></dd></div>
-        <div><dt>Expiries</dt><dd><Value>{data ? String(expiries.length) : null}</Value></dd></div>
-        <div><dt>Contracts</dt><dd><Value>{data ? data.entries.length.toLocaleString() : null}</Value></dd></div>
       </dl>
     </header>
 
     <div className={styles.toolbar}>
-      {quick.length ? <div className={styles.segment} role="group" aria-label="Underlying">
-        {quick.map((symbol) => <button key={symbol} type="button" aria-pressed={currency === symbol} onClick={() => choose(symbol)}>{symbol}</button>)}
-      </div> : null}
       <form className={styles.search} onSubmit={(event) => {
         event.preventDefault();
         const value = entry.trim();
         if (/^[A-Z0-9]{1,16}$/.test(value)) { setCurrency(value); reset(); }
       }}>
-        <label><span className={styles.srOnly}>Underlying</span>
-          <input value={entry} placeholder="Underlying" maxLength={16} onChange={(event) => setEntry(event.target.value.toUpperCase())} /></label>
-        <button type="submit">Search</button>
+        <label className={styles.select}><span>Underlying</span>
+          <input list="option-underlyings" value={entry} placeholder="Underlying" maxLength={16} onChange={(event) => setEntry(event.target.value.toUpperCase())} /></label>
+        <datalist id="option-underlyings">{quick.map((symbol) => <option key={symbol} value={symbol} />)}</datalist>
+        <button type="submit">Load chain</button>
       </form>
       <div className={styles.spacer} />
-      <div className={styles.segment} role="group" aria-label="Type">
+      <div className={styles.segment} role="group" aria-label="Option type">
         {SIDES.map(([id, label]) => <button key={id} type="button" aria-pressed={side === id} onClick={() => setSide(id)}>{label}</button>)}
       </div>
-      <label className={styles.select}><span>Network</span><select value={network} onChange={(event) => {
+      <label className={styles.select}><span>Quote feed</span><select value={network} onChange={(event) => {
         setNetwork(event.target.value === "testnet" ? "testnet" : "reference"); reset();
       }}><option value="reference">Mainnet reference</option><option value="testnet">Derive Testnet</option></select></label>
     </div>
@@ -338,14 +330,13 @@ export function OptionMarketBoard({ baseUrl, initialCurrency = null }: { baseUrl
           <table className={styles.table}>
             <thead>
               {side === "all" ? <>
-                <tr className={styles.groups}><th colSpan={4}>Calls</th><th className={styles.strike} /><th colSpan={4} className={styles.right}>Puts</th></tr>
-                <tr><th className={styles.num}>Delta</th><th className={styles.num}>Mark</th><th className={styles.num}>Bid</th><th className={styles.num}>Ask</th>
+                <tr className={styles.groups}><th scope="colgroup" colSpan={3}>Calls</th><th className={styles.strike} /><th scope="colgroup" colSpan={3} className={styles.right}>Puts</th></tr>
+                <tr><th className={styles.num}>Mark</th><th className={styles.num}>Bid</th><th className={styles.num}>Ask</th>
                   <th className={`${styles.num} ${styles.strike}`}>Strike</th>
-                  <th className={styles.num}>Bid</th><th className={styles.num}>Ask</th><th className={styles.num}>Mark</th><th className={styles.num}>Delta</th></tr>
+                  <th className={styles.num}>Bid</th><th className={styles.num}>Ask</th><th className={styles.num}>Mark</th></tr>
               </> : <tr>
                 <th className={`${styles.num} ${styles.strike}`}>Strike</th><th className={styles.num}>Bid size</th><th className={styles.num}>Bid</th>
-                <th className={styles.num}>Ask</th><th className={styles.num}>Ask size</th><th className={styles.num}>Mark</th><th className={styles.num}>Delta</th>
-                <th className={styles.num}>Gamma</th><th className={styles.num}>Vega</th><th className={styles.num}>Theta</th>
+                <th className={styles.num}>Ask</th><th className={styles.num}>Ask size</th><th className={styles.num}>Mark</th>
               </tr>}
             </thead>
             <tbody>

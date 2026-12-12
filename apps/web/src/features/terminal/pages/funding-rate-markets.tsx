@@ -7,18 +7,17 @@ import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./funding-rate-markets.module.css";
 
 type Kind = "all" | "funding" | "spread";
-type SortKey = "market" | "type" | "maturity" | "mark" | "mid" | "floating" | "spread" | "settlement";
+type SortKey = "market" | "type" | "maturity" | "mark" | "floating" | "spread";
 type Sort = { key: SortKey; desc: boolean };
 
 const KINDS: readonly (readonly [Kind, string])[] = [["all", "All"], ["funding", "Funding rate"], ["spread", "Funding spread"]];
 const COLUMNS: readonly (readonly [SortKey, string, boolean])[] = [
-  ["market", "Market", false], ["type", "Type", false], ["maturity", "Maturity", false], ["mark", "Mark APR", true], ["mid", "Mid APR", true],
-  ["floating", "Floating APR", true], ["spread", "Implied - floating", true], ["settlement", "Next settlement", true],
+  ["market", "Market", false], ["type", "Type", false], ["maturity", "Maturity", false], ["floating", "Floating APR", true],
+  ["mark", "Implied APR", true], ["spread", "Difference (pp)", true],
 ];
 const DAY = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const stampFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 function rate(value: string | null): number | null {
@@ -37,19 +36,9 @@ function label(row: WorkspaceFundingMarket): string {
   return row.name.replace(/\s+\d{1,2} [A-Za-z]{3} \d{4}$/, "").replace(/\bxyz:/g, "");
 }
 
-function percent(value: number | null, signed = false): string {
-  if (value === null) return "-";
-  return `${signed && value > 0 ? "+" : ""}${(value * 100).toFixed(2)}%`;
-}
-
 function interval(seconds: number | null): string {
   if (!seconds) return "-";
   return seconds % 3_600 === 0 ? `${seconds / 3_600}h` : `${Math.round(seconds / 60)}m`;
-}
-
-function settlement(value: number | null, reference: number): string {
-  if (value === null) return "-";
-  return new Date(value).toDateString() === new Date(reference).toDateString() ? timeFormat.format(value) : stampFormat.format(value);
 }
 
 function pick(row: WorkspaceFundingMarket, key: SortKey): number | string | null {
@@ -57,10 +46,8 @@ function pick(row: WorkspaceFundingMarket, key: SortKey): number | string | null
   if (key === "type") return row.spread ? 1 : 0;
   if (key === "maturity") return row.maturityAtMs;
   if (key === "mark") return rate(row.markApr);
-  if (key === "mid") return rate(row.midApr);
   if (key === "floating") return rate(row.floatingApr);
-  if (key === "spread") return implied(row);
-  return row.nextSettlementAtMs;
+  return implied(row);
 }
 
 function compare({ key, desc }: Sort) {
@@ -74,7 +61,9 @@ function compare({ key, desc }: Sort) {
 }
 
 function Signed({ value, signed }: { value: number | null; signed?: boolean }) {
-  return <span className={!signed || value === null || value === 0 ? undefined : value > 0 ? styles.up : styles.down}>{percent(value, signed)}</span>;
+  if (value === null) return <span>-</span>;
+  const tone = signed && value !== 0 ? value > 0 ? styles.up : styles.down : undefined;
+  return <span className={tone}>{signed && value > 0 ? "+" : ""}{(value * 100).toFixed(2)}{signed ? "" : "%"}</span>;
 }
 
 export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {
@@ -103,8 +92,8 @@ export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {
   return <section className={styles.board} aria-labelledby="funding-rates-title">
     <header className={styles.head}>
       <div>
-        <h2 id="funding-rates-title">Funding rates and spreads</h2>
-        <p>Dated funding-rate markets on {source.data?.source ?? "Pendle Boros"}, Arbitrum. Implied APR against the live floating rate.</p>
+        <h2 id="funding-rates-title">Funding rates</h2>
+        <p>Compare current funding with the rate priced in for each expiry on Pendle Boros.</p>
       </div>
     </header>
     <div className={styles.controls}>
@@ -136,11 +125,9 @@ export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {
             <td><button type="button" className={styles.market} onClick={() => select(row.id)} aria-pressed={active}>{label(row)}</button></td>
             <td className={styles.dim}>{row.spread ? "Spread" : "Funding"}</td>
             <td>{dayFormat.format(row.maturityAtMs)} <span className={styles.faint}>{days}d</span></td>
-            <td className={styles.num}><Signed value={rate(row.markApr)} /></td>
-            <td className={styles.num}><Signed value={rate(row.midApr)} /></td>
             <td className={styles.num}><Signed value={rate(row.floatingApr)} /></td>
+            <td className={styles.num}><Signed value={rate(row.markApr)} /></td>
             <td className={styles.num}><Signed value={implied(row)} signed /></td>
-            <td className={`${styles.num} ${styles.dim}`}>{settlement(row.nextSettlementAtMs, observed)}</td>
           </tr>;
         })}</tbody>
       </table></div>
@@ -150,14 +137,14 @@ export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {
           <p>{market.symbol}</p>
         </div>
         <dl className={styles.figures}>
-          <div><dt>Mark APR</dt><dd><Signed value={rate(market.markApr)} /></dd></div>
+          <div><dt>Implied APR</dt><dd><Signed value={rate(market.markApr)} /></dd></div>
           <div><dt>Floating APR</dt><dd><Signed value={rate(market.floatingApr)} /></dd></div>
         </dl>
         <dl className={styles.facts}>
           <div><dt>Reference</dt><dd>{market.fundingSource ?? market.name}</dd></div>
           <div><dt>Type</dt><dd>{market.spread ? "Funding spread" : "Funding rate"}</dd></div>
           <div><dt>Mid APR</dt><dd className={styles.mono}><Signed value={rate(market.midApr)} /></dd></div>
-          <div><dt>Implied - floating</dt><dd className={styles.mono}><Signed value={implied(market)} signed /></dd></div>
+          <div><dt>Difference (percentage points)</dt><dd className={styles.mono}><Signed value={implied(market)} signed /></dd></div>
           <div><dt>Maturity</dt><dd>{fullFormat.format(market.maturityAtMs)}</dd></div>
           <div><dt>Settlement interval</dt><dd>{interval(market.settlementSeconds)}</dd></div>
           <div><dt>Next settlement</dt><dd>{market.nextSettlementAtMs === null ? "Unpublished" : fullFormat.format(market.nextSettlementAtMs)}</dd></div>
@@ -169,7 +156,6 @@ export function FundingRateMarkets({ baseUrl }: { baseUrl: string | null }) {
         </div>
       </aside>
     </div> : null}
-    {source.data ? <p className={styles.caption}>Values fetched {fullFormat.format(observed)}. Implied minus floating is mark APR less the current floating
-      rate. Rates shown for discovery.</p> : null}
+    {source.data ? <p className={styles.caption}>Difference is implied APR minus floating APR, in percentage points. Read-only Boros data on Arbitrum.</p> : null}
   </section>;
 }
