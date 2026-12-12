@@ -50,6 +50,7 @@ export function MarketChart({ candles, source }: { candles: readonly WorkspacePe
     const api = createChart(host.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: CHART_COLORS.background }, textColor: CHART_COLORS.text, fontSize: 11, attributionLogo: false },
+      localization: { priceFormatter: figure },
       grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: CHART_COLORS.crosshair, labelBackgroundColor: CHART_COLORS.label, style: LineStyle.Dashed },
         horzLine: { color: CHART_COLORS.crosshair, labelBackgroundColor: CHART_COLORS.label, style: LineStyle.Dashed } },
