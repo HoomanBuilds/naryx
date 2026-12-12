@@ -529,7 +529,6 @@ export function PortfolioView() {
       <div className={styles.pageHead}>
         <h1>Portfolio</h1>
         <nav className={styles.headActions} aria-label="Portfolio shortcuts">
-          <Link className={styles.ghost} href="/activity">Activity</Link>
           {selectedDomain === "solana" ? <Link className={styles.ghost} href="/markets?view=perps&symbol=SOL#naryx-test-perp">SOL perpetual</Link> : null}
           <Link className={styles.ghost} href="#prediction-holdings">Predictions</Link>
           <Link className={styles.ghost} href="#testnet-credit">Credit</Link>

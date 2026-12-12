@@ -318,7 +318,6 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
         <h1>Events</h1>
         <div className={layout.headActions}>
           <Link className={layout.ghost} href="#predict-devnet">Prediction trading</Link>
-          <Link className={layout.ghost} href="/markets">Browse markets</Link>
         </div>
       </div>
       <div className={events.workspace}>

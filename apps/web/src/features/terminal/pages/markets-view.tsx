@@ -33,7 +33,7 @@ const WATCHLIST_EVENT = "naryx-market-watchlist";
 const EMPTY_WATCHLIST: readonly string[] = Object.freeze([]);
 const MARKET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MARKET_VIEWS = [
-  ["all", "All markets"], ["desk", "Stock desk"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
+  ["all", "Overview"], ["desk", "Stock desk"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
 ] as const;
 let memoryWatchlist: string | null = null;
 let cachedWatchlistValue: string | null | undefined;
@@ -105,10 +105,9 @@ export function MarketsView() {
   const requested = params.get("view");
   const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "all";
   return <main className={styles.page}>
-    <nav className={marketStyles.marketTabs} aria-label="Markets">
-      <h1>Markets</h1>
+    <h1 className={styles.visuallyHidden}>Markets</h1>
+    <nav className={marketStyles.marketTabs} aria-label="Market views">
       {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "all" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
-      <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
     </nav>
     {view === "all" ? <AllMarketsBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "desk" ? <StockDesk /> : null}
