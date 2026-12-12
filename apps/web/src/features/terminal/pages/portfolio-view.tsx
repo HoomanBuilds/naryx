@@ -196,7 +196,6 @@ export function PortfolioView() {
       <section className={styles.card} aria-labelledby="balances-title">
         <div className={styles.cardHead}>
           <h2 id="balances-title">Balances</h2>
-          <p>One row per execution domain. Test USDC is free: each claim adds {TEST_USDC_GRANT}. Gas comes from each network&apos;s faucet. Hyperliquid shows your own spot and perpetual balances separately and is excluded from the wallet-token total. Fund the trading account shown during enrollment before placing a trade.</p>
         </div>
         <div className={styles.scroll}>
           <table className={styles.table}>
@@ -290,13 +289,17 @@ export function PortfolioView() {
             ))}
           </div>
         ) : null}
+        <details className={styles.fundingDetails}>
+          <summary>Testnet funding details</summary>
+          <p>Each test USDC claim adds {TEST_USDC_GRANT}. Use the chain faucet for gas. Hyperliquid spot and perpetual balances sit outside the USDC total. Fund the trading account shown during enrollment before trading there.</p>
+        </details>
       </section>
   );
   const positionsPanel = (
       <section className={styles.card} aria-labelledby="positions-title">
         <div className={styles.cardHead}>
           <h2 id="positions-title">Positions</h2>
-          <p>Open packages of the connected wallets, read from each chain, so they follow the wallet across devices.</p>
+          <p>Open packages for your connected wallets.</p>
         </div>
         {unreadable.length > 0 ? (
           <p className={styles.noticeError} role="status">
@@ -580,6 +583,16 @@ export function PortfolioView() {
 
       <WorkspaceSections label="Portfolio tools" sections={[
         { id: "risk", title: "Risk", content: <>
+          {intelligence.rows.length === 0 && riskDomainIds.length === 0 ? (
+            <section className={styles.card} aria-label="Portfolio risk">
+              <div className={styles.empty} role="status">
+                <strong>{intelligence.loading ? "Loading risk data" : intelligence.unavailable ? "Risk data unavailable" : "No risk data yet"}</strong>
+                {!intelligence.loading && !intelligence.unavailable ? <p>{connectedCount === 0
+                  ? "Connect a wallet with strategies to see risk and exposure."
+                  : "Risk and exposure appear when strategy observations are available."}</p> : null}
+              </div>
+            </section>
+          ) : null}
           <PortfolioEvents rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
           <PortfolioScenarioLab rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
           <RiskDomainsCard baseUrl={publicApiBaseUrl} ids={riskDomainIds} clearingDomains={clearing.domains} />

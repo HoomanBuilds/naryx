@@ -5,6 +5,7 @@
   gap: 8px;
 }
 
+.calendarToggle { display: none; }
 .calendar { position: sticky; top: 64px; overflow: hidden; }
 .filters { display: grid; gap: 10px; border-bottom: 1px solid var(--line-soft); padding: 12px; }
 
@@ -48,6 +49,17 @@
 @media (max-width: 740px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .calendar { position: static; }
+  .calendarToggle {
+    display: block;
+    width: 100%;
+    min-height: 42px;
+    padding: 0 12px;
+    color: var(--text-primary);
+    font-size: 13px;
+    text-align: left;
+  }
+  .calendarToggle[aria-expanded="true"] { border-bottom: 1px solid var(--line-soft); }
+  .calendarControls[data-open="false"] { display: none; }
   .filters { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .search { grid-column: 1 / -1; }
   .filters label:last-child { align-self: center; }

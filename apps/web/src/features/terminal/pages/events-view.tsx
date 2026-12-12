@@ -7,7 +7,7 @@ import type {
 } from "@naryx/sdk";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
@@ -289,6 +289,13 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
   const [input, setInput] = useState(initialSymbol ?? "");
   const [query, setQuery] = useState(initialSymbol ?? "");
   const [selected, select] = useState<string | null>(initialEvent);
+  const [browsing, setBrowsing] = useState(false);
+  const calendarToggle = useRef<HTMLButtonElement>(null);
+  function selectEvent(id: string) {
+    select(id);
+    setBrowsing(false);
+    calendarToggle.current?.focus();
+  }
   const [watchedOnly, setWatchedOnly] = usePersistedFlag("events.watchedOnly", false);
   const watchlist = useEventWatchlist();
   const watchedIds = new Set(watchlist.map((row) => row.id));
@@ -316,38 +323,44 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
       </div>
       <div className={events.workspace}>
         <nav className={`${styles.panel} ${events.calendar}`} aria-label="Event calendar">
-          <form className={events.filters} onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); select(null); }}>
-            <div className={events.search}>
-              <input type="search" aria-label="Search events" disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Search events" />
-              <button type="submit" className={layout.ghost} disabled={watchedOnly}>Search</button>
+          {item ? <button ref={calendarToggle} className={events.calendarToggle} type="button" aria-controls="event-calendar-controls"
+            aria-expanded={browsing} onClick={() => setBrowsing((open) => !open)}>
+            {browsing ? "Hide events" : "Browse events"}
+          </button> : null}
+          <div id="event-calendar-controls" className={events.calendarControls} data-open={browsing || item === undefined}>
+            <form className={events.filters} onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); select(null); }}>
+              <div className={events.search}>
+                <input type="search" aria-label="Search events" disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Search events" />
+                <button type="submit" className={layout.ghost} disabled={watchedOnly}>Search</button>
+              </div>
+              <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
+                {CATEGORIES.map((value) => <option key={value} value={value}>{LABELS[value]}</option>)}
+              </select></label>
+              <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => { setWatchedOnly(e.target.checked); select(null); }} /> Watching only</label>
+            </form>
+            <div className={events.eventList}>
+              {watchedOnly ? <>
+                {!watchlist.length ? <p className={styles.notice}>No watched events. Open an event to save it.</p> : null}
+                {watchlist.map((row) => <div className={styles.watchItem} key={row.id}>
+                  <button type="button" className={styles.eventRow} aria-pressed={selectedId === row.id} onClick={() => selectEvent(row.id)}>
+                    <span><strong>{row.title ?? [...predictions, ...calendar].find((entry) => entry.id === row.id)?.title ?? "Saved event"}</strong>
+                      {row.dateMs === null ? null : <small>{date(row.dateMs)}</small>}</span>
+                  </button>
+                  <button type="button" onClick={() => { updateEventWatchlist(row.id); if (selectedId === row.id) select(null); }}
+                    aria-label={`Remove ${row.title ?? "saved event"} from watchlist`}>Remove</button>
+                </div>)}
+              </> : <>
+                {error ? <p className={styles.notice} role="status">{error}</p> : null}
+                {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
+                {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
+                {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
+                {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
+                {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
+                {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => selectEvent(entry.id)} />)}
+                {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
+                {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => selectEvent(entry.id)} />)}
+              </>}
             </div>
-            <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
-              {CATEGORIES.map((value) => <option key={value} value={value}>{LABELS[value]}</option>)}
-            </select></label>
-            <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => { setWatchedOnly(e.target.checked); select(null); }} /> Watching only</label>
-          </form>
-          <div className={events.eventList}>
-            {watchedOnly ? <>
-              {!watchlist.length ? <p className={styles.notice}>No watched events. Open an event to save it.</p> : null}
-              {watchlist.map((row) => <div className={styles.watchItem} key={row.id}>
-                <button type="button" className={styles.eventRow} aria-pressed={selectedId === row.id} onClick={() => select(row.id)}>
-                  <span><strong>{row.title ?? [...predictions, ...calendar].find((entry) => entry.id === row.id)?.title ?? "Saved event"}</strong>
-                    {row.dateMs === null ? null : <small>{date(row.dateMs)}</small>}</span>
-                </button>
-                <button type="button" onClick={() => { updateEventWatchlist(row.id); if (selectedId === row.id) select(null); }}
-                  aria-label={`Remove ${row.title ?? "saved event"} from watchlist`}>Remove</button>
-              </div>)}
-            </> : <>
-            {error ? <p className={styles.notice} role="status">{error}</p> : null}
-            {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
-            {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
-            {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
-            {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
-            {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
-            {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
-            {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
-            {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
-            </>}
           </div>
         </nav>
         <div className={styles.detailMain}>

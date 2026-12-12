@@ -7,6 +7,8 @@ import { CHART_COLORS } from "../pro/chart-colors";
 import styles from "./market-workspace.module.css";
 import events from "./events-view.module.css";
 
+const priceFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export function EventOddsChart({ observations, candles = [], cursor = null, onReplay }: { observations: readonly WorkspaceOutcomeObservation[];
   candles?: readonly WorkspacePerpCandle[]; cursor?: number | null; onReplay?: (atMs: number | null) => void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -33,19 +35,30 @@ export function EventOddsChart({ observations, candles = [], cursor = null, onRe
     if (host.current === null) return;
     const api = createChart(host.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: CHART_COLORS.background }, textColor: CHART_COLORS.text },
+      layout: {
+        background: { type: ColorType.Solid, color: CHART_COLORS.background },
+        textColor: CHART_COLORS.text,
+        panes: { separatorColor: CHART_COLORS.border, separatorHoverColor: CHART_COLORS.label },
+      },
       grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
       timeScale: { timeVisible: true, secondsVisible: false },
     });
     chart.current = api;
     fitted.current = false;
+    if (showOdds) series.current = api.addSeries(LineSeries, {
+      color: CHART_COLORS.priceLine, lineWidth: 2, priceLineVisible: false,
+      priceFormat: { type: "custom", minMove: 0.1, formatter: (value: number) => `${value.toFixed(1)}%` },
+    });
     if (showPrice) priceSeries.current = api.addSeries(CandlestickSeries, {
       upColor: CHART_COLORS.up, downColor: CHART_COLORS.down, wickUpColor: CHART_COLORS.up,
       wickDownColor: CHART_COLORS.down, borderVisible: false,
-    });
-    if (showOdds) series.current = api.addSeries(LineSeries, { color: CHART_COLORS.brand, lineWidth: 2, priceLineVisible: false,
-      priceFormat: { type: "custom", minMove: 0.1, formatter: (value: number) => `${value.toFixed(1)}%` },
-    }, showPrice ? 1 : 0);
+      priceFormat: { type: "custom", minMove: 0.01, formatter: priceFormat.format },
+    }, showOdds ? 1 : 0);
+    if (showOdds && showPrice) {
+      const [oddsPane, pricePane] = api.panes();
+      oddsPane.setStretchFactor(2);
+      pricePane.setStretchFactor(1);
+    }
     return () => {
       chart.current = null;
       series.current = null;
@@ -58,7 +71,12 @@ export function EventOddsChart({ observations, candles = [], cursor = null, onRe
     series.current?.setData(points);
     priceSeries.current?.setData(visibleCandles);
     if (!fitted.current && chart.current && (points.length || visibleCandles.length)) {
-      chart.current.timeScale().fitContent();
+      const timeScale = chart.current.timeScale();
+      if (points.length > 1) {
+        timeScale.setVisibleRange({ from: points[0].time, to: points[points.length - 1].time });
+      } else {
+        timeScale.fitContent();
+      }
       fitted.current = true;
     }
   }, [points, visibleCandles, showOdds, showPrice]);

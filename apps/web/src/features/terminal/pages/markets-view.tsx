@@ -170,7 +170,7 @@ function PackageMarkets() {
       <section className={styles.card} aria-labelledby="market-list-title">
         <div className={styles.cardHead}>
           <div>
-            <h2 id="market-list-title">Markets</h2>
+            <h2 id="market-list-title">Listed packages</h2>
             <p>{status?.detail ?? "Configure the public market API to discover package markets."}</p>
           </div>
           <div className={styles.marketTools}>
