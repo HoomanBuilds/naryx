@@ -74,6 +74,14 @@ export function InstrumentBar({
     && selectedMarket.templateId !== "cash-and-carry-v1"
     ? []
     : snapshot.market.metrics.filter((entry) => !/^basis$/i.test(entry.label));
+  const indexMetrics = missingPublicMarket ? [] : (["spot", "perp"] as const).flatMap((series) => {
+    const meta = feed.seriesMeta(series);
+    const close = feed.candles(series, "1h").at(-1)?.close;
+    const label = series === "spot" ? "Spot index" : "Perp index";
+    return close === undefined || (meta.label ?? feed.label) !== "REFERENCE"
+      || metrics.some((entry) => SHORT_LABELS[entry.label] === label || entry.label === label)
+      ? [] : [{ label, value: `${close.toLocaleString(undefined, { maximumFractionDigits: meta.precision })} ${meta.unit}` }];
+  });
   let priceSource = { tag: "Unavailable", title: marketStatus ?? snapshot.environment.detail };
   if (!missingPublicMarket) {
     if (referencePrice) {
@@ -114,6 +122,7 @@ export function InstrumentBar({
         <span>{referencePrice ? "Index basis · bps" : unit === "bps" ? "Basis · bps" : `Package · ${unit}`}</span>
       </div>
       <dl className={styles.instrumentStats}>
+        {indexMetrics.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         <div>
           <dt>24h change</dt>
           <dd className={tone}>{stats === null || stats.change === null ? "-" : `${stats.change >= 0 ? "+" : ""}${stats.change.toFixed(precision)} ${unit}`}</dd>

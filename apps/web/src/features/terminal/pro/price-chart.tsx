@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type {
   CandlestickData,
   CrosshairMode,
@@ -11,6 +11,7 @@ import type {
   LineData,
   MouseEventParams,
   SeriesType,
+  PriceScaleMode,
   Time,
   UTCTimestamp,
   WhitespaceData,
@@ -27,8 +28,16 @@ import {
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
 import { CHART_COLORS } from "./chart-colors";
-import { ChartTools, type ChartCursorMode } from "./chart-tools";
+import { ChartTools, type ChartCursorMode, type DrawingTool } from "./chart-tools";
 import styles from "./pro.module.css";
+
+export const REFERENCE_INTERVALS = CHART_INTERVALS.filter(({ seconds }) => seconds >= 300);
+export const REFERENCE_INTERVAL_SETTING = { key: "chart.referenceInterval", fallback: "1h" } as const;
+const RANGES = [["1D", 86_400], ["3D", 259_200], ["7D", 604_800]] as const;
+type DrawingPoint = { time: UTCTimestamp; value: number };
+type Drawing = { scope: string; tool: DrawingTool; points: readonly [DrawingPoint, DrawingPoint] };
+type ScaleMode = "Price" | "Log" | "%";
+type ChartFeed = Pick<MarketFeed, "label" | "sourceNote" | "candles" | "seriesMeta">;
 
 type ChartStyle = "candles" | "bars" | "line" | "area";
 
@@ -114,10 +123,12 @@ function formatVolume(value: number): string {
 interface ChartSeries {
   readonly chart: IChartApi;
   readonly price: ISeriesApi<SeriesType>;
+  readonly drawing: ISeriesApi<"Line">;
   /** Candles and bars take OHLC points; line and area take close values. */
   readonly ohlc: boolean;
   readonly volume: ISeriesApi<"Histogram"> | undefined;
   readonly averages: readonly { readonly series: ISeriesApi<"Line">; readonly length: number }[];
+  readonly scaleModes: Readonly<Record<ScaleMode, PriceScaleMode>>;
   readonly cursorModes: Readonly<Record<ChartCursorMode, CrosshairMode>>;
   byTime: Map<number, Candle>;
 }
@@ -158,12 +169,22 @@ function applyCandles(target: ChartSeries, candles: readonly Candle[], seconds: 
     target.price.setData(slots.map((slot) => isCandle(slot) ? { time: time(slot), value: slot.close } : { time: time(slot) }));
   }
   target.volume?.setData(
-    slots.map((slot): HistogramData<Time> | WhitespaceData<Time> => isCandle(slot)
+    slots.map((slot): HistogramData<Time> | WhitespaceData<Time> => isCandle(slot) && Number.isFinite(slot.volume)
       ? { time: time(slot), value: slot.volume, color: slot.close >= slot.open ? CHART_COLORS.upVolume : CHART_COLORS.downVolume }
       : { time: time(slot) }),
   );
   for (const average of target.averages) average.series.setData(movingAverage(slots, average.length));
   target.byTime = new Map(candles.map((candle) => [candle.time, candle]));
+}
+
+function fitInitialView(chart: IChartApi, candleCount: number, reference: boolean) {
+  const scale = chart.timeScale();
+  if (reference || candleCount <= 32) {
+    scale.fitContent();
+    scale.applyOptions({ barSpacing: Math.min(scale.options().barSpacing, 18) });
+  } else {
+    scale.scrollToRealTime();
+  }
 }
 
 interface Legend {
@@ -172,7 +193,7 @@ interface Legend {
   changePercent: number;
 }
 
-export function PriceChart({ feed }: { feed: MarketFeed }) {
+export function PriceChart({ feed, reference }: { feed: ChartFeed; reference?: string }) {
   const { selectedDomain } = useTerminal();
   const seriesSetting = chartSeriesSetting(selectedDomain);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -180,9 +201,12 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
   const seriesRef = useRef<ChartSeries | null>(null);
   const markerRef = useRef<IPriceLine | null>(null);
   const cursorRef = useRef<ChartCursorMode>("crosshair");
-  const [interval, setChartInterval] = usePersistedSetting<ChartInterval>(CHART_INTERVAL_SETTING.key, CHART_INTERVAL_SETTING.fallback, CHART_INTERVALS.map((entry) => entry.id));
+  const intervals = reference ? REFERENCE_INTERVALS : CHART_INTERVALS;
+  const [interval, setChartInterval] = usePersistedSetting<ChartInterval>(reference ? REFERENCE_INTERVAL_SETTING.key : CHART_INTERVAL_SETTING.key,
+    reference ? REFERENCE_INTERVAL_SETTING.fallback : CHART_INTERVAL_SETTING.fallback, intervals.map((entry) => entry.id));
   const [style, setStyle] = usePersistedSetting<ChartStyle>("chart.style", "candles", CHART_STYLES.map((entry) => entry.id));
-  const [seriesKey, setSeriesKey] = usePersistedSetting<ChartSeriesKey>(seriesSetting.key, seriesSetting.fallback, SERIES.map((entry) => entry.id));
+  const [packageSeries, setSeriesKey] = usePersistedSetting<ChartSeriesKey>(seriesSetting.key, seriesSetting.fallback, SERIES.map((entry) => entry.id));
+  const seriesKey = reference ? "perp" : packageSeries;
   const [showVolume, setShowVolume] = usePersistedFlag("chart.volume", true);
   const [showMa20, setShowMa20] = usePersistedFlag("chart.ma20", true);
   const [showMa50, setShowMa50] = usePersistedFlag("chart.ma50", false);
@@ -191,10 +215,26 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
   const [cursor, setCursor] = useState<ChartCursorMode>("crosshair");
   const [markerPrice, setMarkerPrice] = useState<number | null>(null);
 
+  const [scaleMode, setScaleMode] = useState<ScaleMode>("Price");
+  const scaleModeRef = useRef<ScaleMode>("Price");
+  const firstPoint = useRef<DrawingPoint | null>(null);
+  const [drawingTool, setDrawingTool] = useState<DrawingTool | null>(null);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
+  const drawingRef = useRef<Drawing | null>(null);
+  const [placingSecond, setPlacingSecond] = useState(false);
   const candles = useMemo(() => feed.candles(seriesKey, interval), [feed, seriesKey, interval]);
   const candlesRef = useRef<readonly Candle[]>(candles);
   const meta = feed.seriesMeta(seriesKey);
   const hasVolume = meta.volume !== false;
+  const scope = `${meta.title}:${seriesKey}`;
+  const visibleDrawing = drawing?.scope === scope ? drawing : null;
+  const relativeScales = meta.unit !== "bps" && candles.length > 1 && candles.every((candle) => candle.low > 0);
+  const canUseRelative = useRef(relativeScales);
+  useEffect(() => {
+    canUseRelative.current = relativeScales;
+    const target = seriesRef.current;
+    if (target && !relativeScales) target.chart.priceScale("right").applyOptions({ mode: target.scaleModes.Price });
+  }, [relativeScales]);
   const seconds = CHART_INTERVALS.find((entry) => entry.id === interval)?.seconds ?? 60;
   const lastLegend = useMemo<Legend | null>(() => {
     const last = candles[candles.length - 1];
@@ -215,7 +255,7 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
     if (container === null) return;
     void import("lightweight-charts").then((library) => {
       if (disposed) return;
-      const { createChart, CandlestickSeries, BarSeries, LineSeries, AreaSeries, HistogramSeries, CrosshairMode, LineStyle } = library;
+      const { createChart, CandlestickSeries, BarSeries, LineSeries, AreaSeries, HistogramSeries, CrosshairMode, LineStyle, PriceScaleMode } = library;
       const monoFamily = getComputedStyle(container).getPropertyValue("--font-geist-mono").trim();
       chart = createChart(container, {
         autoSize: true,
@@ -271,6 +311,13 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
         if (!enabled) continue;
         averages.push({ series: chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), length });
       }
+      const drawingSeries = chart.addSeries(LineSeries, {
+        color: CHART_COLORS.brand, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+        crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
+        priceFormat,
+      });
+      drawingSeries.setData(drawingRef.current?.scope === scope
+        ? [...drawingRef.current.points].sort((a, b) => a.time - b.time) : []);
       chart.subscribeClick((param: MouseEventParams<Time>) => {
         if (markerRef.current === null || param.point === undefined) return;
         const value = price.coordinateToPrice(param.point.y);
@@ -286,10 +333,13 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
         setLegend({ candle, change, changePercent: candle.open === 0 ? 0 : (change / Math.abs(candle.open)) * 100 });
       });
       price.applyOptions({ priceLineColor: CHART_COLORS.priceLine, priceLineStyle: LineStyle.Dotted });
-      seriesRef.current = { chart, price, ohlc: style === "candles" || style === "bars", volume, averages, cursorModes: { pointer: CrosshairMode.Hidden, crosshair: CrosshairMode.Normal }, byTime: new Map() };
+      const scaleModes = { Price: PriceScaleMode.Normal, Log: PriceScaleMode.Logarithmic, "%": PriceScaleMode.Percentage };
+      chart.priceScale("right").applyOptions({ mode: scaleModes[canUseRelative.current ? scaleModeRef.current : "Price"] });
+      seriesRef.current = { chart, price, drawing: drawingSeries, ohlc: style === "candles" || style === "bars", volume, averages, scaleModes, cursorModes: { pointer: CrosshairMode.Hidden, crosshair: CrosshairMode.Normal }, byTime: new Map() };
       applyCandles(seriesRef.current, candlesRef.current, seconds);
-      chart.timeScale().scrollToRealTime();
+      fitInitialView(chart, candlesRef.current.length, Boolean(reference));
       setLegend(null);
+      chooseDrawing(null);
       setMarkerPrice(null);
       setReady(true);
     });
@@ -300,27 +350,68 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
       seriesRef.current = null;
       markerRef.current = null;
     };
-  }, [style, showVolume, hasVolume, showMa20, showMa50, interval, seconds, meta.precision, meta.title, seriesKey]);
+  }, [style, showVolume, hasVolume, showMa20, showMa50, interval, seconds, meta.precision, meta.title, seriesKey, reference, scope]);
 
   // New candles update the series in place, so zoom, scroll, and the crosshair survive live data.
   useEffect(() => {
     const target = seriesRef.current;
-    if (target !== null) applyCandles(target, candles, seconds);
-  }, [candles, seconds]);
+    if (target === null) return;
+    const empty = target.byTime.size === 0;
+    applyCandles(target, candles, seconds);
+    if (empty && candles.length) fitInitialView(target.chart, candles.length, Boolean(reference));
+  }, [candles, seconds, reference]);
 
   const shown = legend ?? lastLegend;
   const tone = shown === null || shown.change === 0 ? undefined : shown.change > 0 ? styles.up : styles.down;
   const intervalLabel = CHART_INTERVALS.find((entry) => entry.id === interval)?.label ?? interval;
   const sourceLabel = meta.label ?? feed.label;
-  const sourceText = sourceLabel === "REFERENCE" ? seriesKey === "basis" ? "Spot/perp index" : `${seriesKey === "spot" ? "Spot" : "Perp"} index`
+  const sourceText = reference ?? (sourceLabel === "REFERENCE" ? seriesKey === "basis" ? "Spot/perp index" : `${seriesKey === "spot" ? "Spot" : "Perp"} index`
     : sourceLabel === "FIXTURE" ? "Sample data"
       : sourceLabel === "OBSERVED" ? seriesKey === "basis" ? "Package trades" : "Observed prices"
-        : "Data unavailable";
+        : "Data unavailable");
   const chartTitle = seriesKey === "basis" ? meta.unit === "bps" ? "Perp minus spot basis" : "Package price" : meta.title;
-  const flatBasis = seriesKey === "basis" && meta.unit === "bps" && candles.length > 1
+  const flatBasis = !reference && seriesKey === "basis" && meta.unit === "bps" && candles.length > 1
     && candles.every((candle) => candle.high === candles[0].close && candle.low === candles[0].close);
 
+  function chooseDrawing(tool: DrawingTool | null) {
+    firstPoint.current = null;
+    setDrawingTool(tool);
+    setPlacingSecond(false);
+  }
+
+  function placeDrawing(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = seriesRef.current;
+    if (!target || !drawingTool) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+    const pane = target.chart.paneSize();
+    if (x < 0 || x >= pane.width || y < 0 || y >= pane.height) return;
+    const time = target.chart.timeScale().coordinateToTime(x);
+    const value = target.price.coordinateToPrice(y);
+    if (typeof time !== "number" || value === null || !Number.isFinite(value)) return;
+    const point = { time: time as UTCTimestamp, value: Number(value.toFixed(meta.precision)) };
+    const first = firstPoint.current;
+    if (!first || first.time === time) {
+      firstPoint.current = point;
+      setPlacingSecond(true);
+      return;
+    }
+    const next = { scope, tool: drawingTool, points: [first, point] } satisfies Drawing;
+    drawingRef.current = next;
+    target.drawing.setData([first, point].sort((a, b) => a.time - b.time));
+    setDrawing(next);
+    chooseDrawing(null);
+  }
+
+  function clearDrawing() {
+    chooseDrawing(null);
+    drawingRef.current = null;
+    setDrawing(null);
+    seriesRef.current?.drawing.setData([]);
+  }
+
   function changeCursor(mode: ChartCursorMode) {
+    chooseDrawing(null);
     cursorRef.current = mode;
     setCursor(mode);
     const target = seriesRef.current;
@@ -328,6 +419,7 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
   }
 
   function changeMarker(value: number | null) {
+    chooseDrawing(null);
     const price = seriesRef.current?.price;
     if (price === undefined) return;
     if (value === null) {
@@ -338,6 +430,22 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
       else markerRef.current.applyOptions({ price: value });
     } else return;
     setMarkerPrice(value);
+  }
+
+  function changeScale(mode: ScaleMode) {
+    const target = seriesRef.current;
+    if (!target) return;
+    scaleModeRef.current = mode;
+    setScaleMode(mode);
+    target.chart.priceScale("right").applyOptions({ mode: target.scaleModes[mode], autoScale: true });
+  }
+
+  function showRange(seconds: number) {
+    const scale = chartRef.current?.timeScale();
+    const first = candles[0], last = candles.at(-1);
+    if (!scale || !first || !last) return;
+    const from = Math.max(first.time, last.time - seconds);
+    if (from < last.time) scale.setVisibleRange({ from: from as UTCTimestamp, to: last.time as UTCTimestamp });
   }
 
   function zoom(factor: number) {
@@ -355,7 +463,7 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
     <>
       <div className={styles.chartToolbar} role="toolbar" aria-label="Chart controls">
         <div className={styles.intervals} role="group" aria-label="Interval">
-          {CHART_INTERVALS.map((entry) => (
+          {intervals.map((entry) => (
             <button key={entry.id} type="button" aria-pressed={interval === entry.id} className={interval === entry.id ? styles.intervalActive : undefined} onClick={() => setChartInterval(entry.id)}>
               {entry.label}
             </button>
@@ -370,21 +478,21 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
           ))}
         </div>
         <span className={styles.toolbarDivider} aria-hidden="true" />
-        <div className={styles.intervals} role="group" aria-label="Series">
+        {!reference ? <div className={styles.intervals} role="group" aria-label="Series">
           {SERIES.map((entry) => (
             <button key={entry.id} type="button" aria-pressed={seriesKey === entry.id} className={seriesKey === entry.id ? styles.intervalActive : undefined} onClick={() => setSeriesKey(entry.id)}>
               {entry.id === "basis" && feed.seriesMeta("basis").unit !== "bps" ? "Package" : entry.label}
             </button>
           ))}
-        </div>
-        <span className={styles.toolbarDivider} aria-hidden="true" />
+        </div> : null}
+        {!reference ? <span className={styles.toolbarDivider} aria-hidden="true" /> : null}
         <details className={styles.menu}>
           <summary>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.5 6 8l3 2.5 5-6" /><path d="M11 4.5h3v3" /></svg>
             Indicators
           </summary>
           <div className={styles.menuPanel} role="group" aria-label="Indicators">
-            <label><input type="checkbox" checked={showVolume && hasVolume} disabled={!hasVolume} onChange={(event) => setShowVolume(event.target.checked)} /> Volume{hasVolume ? "" : " unavailable"}</label>
+            {hasVolume ? <label><input type="checkbox" checked={showVolume} onChange={(event) => setShowVolume(event.target.checked)} /> Volume</label> : null}
             <label><input type="checkbox" checked={showMa20} onChange={(event) => setShowMa20(event.target.checked)} /> <i className={styles.swatchMa20} aria-hidden="true" /> MA 20</label>
             <label><input type="checkbox" checked={showMa50} onChange={(event) => setShowMa50(event.target.checked)} /> <i className={styles.swatchMa50} aria-hidden="true" /> MA 50</label>
           </div>
@@ -406,13 +514,25 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
           hasData={candles.length > 0}
           cursor={cursor}
           markerActive={markerPrice !== null}
+          drawingTool={drawingTool}
+          hasDrawing={visibleDrawing !== null || drawingTool !== null}
+          onDrawingTool={(tool) => {
+            if (markerPrice !== null) changeMarker(null);
+            chooseDrawing(drawingTool === tool ? null : tool);
+          }}
+          onClearDrawing={clearDrawing}
           onCursorChange={changeCursor}
           onMarkerToggle={() => changeMarker(markerPrice === null ? shown?.candle.close ?? null : null)}
           onZoom={zoom}
           onFit={fitChart}
           onLatest={() => chartRef.current?.timeScale().scrollToRealTime()}
         />
-        <div className={styles.chartBody} data-cursor={cursor}>
+        <div className={styles.chartBody} data-cursor={drawingTool ? "crosshair" : cursor}>
+          {drawingTool || visibleDrawing?.tool === "measure" ? <div className={styles.drawingStatus} role="status">
+            {drawingTool ? placingSecond ? "Choose the second price" : "Choose the first price"
+              : visibleDrawing ? <>{formatValue(visibleDrawing.points[1].value - visibleDrawing.points[0].value, meta.precision)} {meta.unit}
+                {" · "}{visibleDrawing.points[0].value === 0 ? "-" : `${((visibleDrawing.points[1].value - visibleDrawing.points[0].value) / Math.abs(visibleDrawing.points[0].value) * 100).toFixed(2)}%`}</> : null}
+          </div> : null}
           <div className={styles.chartLegend} aria-live="off">
             {shown === null ? null : (
               <span className={styles.legendValues}>
@@ -425,7 +545,7 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
                 </b>
               </span>
             )}
-            {showVolume && hasVolume && shown !== null ? <span className={styles.legendValues}><span>Vol<b>{formatVolume(shown.candle.volume)}</b></span></span> : null}
+            {showVolume && hasVolume && shown !== null && Number.isFinite(shown.candle.volume) ? <span className={styles.legendValues}><span>Vol<b>{formatVolume(shown.candle.volume)}</b></span></span> : null}
             {showMa20 || showMa50 ? (
               <span className={styles.legendValues}>
                 {showMa20 ? <span className={styles.legendMa20}>MA 20</span> : null}
@@ -441,6 +561,7 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
             </div>
           )}
           <div ref={containerRef} className={styles.chartCanvas} />
+          {drawingTool ? <div className={styles.drawingOverlay} aria-hidden="true" onClick={placeDrawing} /> : null}
           {ready && candles.length === 0 ? (
             <div className={styles.chartEmpty} role="status">
               <strong>{meta.empty?.title ?? "No candles in this window"}</strong>
@@ -454,6 +575,18 @@ export function PriceChart({ feed }: { feed: MarketFeed }) {
               ))}
             </div>
           )}
+        </div>
+      </div>
+      <div className={styles.chartFooter}>
+        <div className={styles.intervals} role="group" aria-label="Visible range">
+          {RANGES.map(([label, range]) => <button key={label} type="button" disabled={candles.length < 2 || lastLegend === null || lastLegend.candle.time - candles[0]!.time + seconds < range}
+            onClick={() => showRange(range)}>{label}</button>)}
+          <button type="button" disabled={!candles.length} onClick={fitChart}>All</button>
+        </div>
+        <div className={styles.intervals} role="group" aria-label="Price scale">
+          {(["Price", "Log", "%"] as const).map((mode) => <button key={mode} type="button" disabled={!ready || (mode !== "Price" && !relativeScales)}
+            aria-label={mode === "%" ? "Percentage scale" : mode === "Log" ? "Log scale" : "Price scale"}
+            aria-pressed={mode === (relativeScales ? scaleMode : "Price")} onClick={() => changeScale(mode)}>{mode}</button>)}
         </div>
       </div>
     </>

@@ -1672,3 +1672,56 @@
     display: none;
   }
 }
+
+.referenceChartHead, .chartFooter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 34px;
+  padding-inline: 10px;
+}
+
+.referenceChartHead {
+  border-block-end: 1px solid var(--line-soft);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chartFooter {
+  border-block-start: 1px solid var(--line-soft);
+}
+
+.chartFooter button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.chartFooter button[aria-pressed="true"] {
+  background: var(--control-selected);
+  color: var(--text-primary);
+}
+
+.drawingStatus {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 64px;
+  inset-block-start: 8px;
+  max-width: calc(100% - 76px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  padding: 4px 8px;
+  background: var(--panel-raised);
+  color: var(--text-primary);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.drawingOverlay {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  cursor: crosshair;
+}
