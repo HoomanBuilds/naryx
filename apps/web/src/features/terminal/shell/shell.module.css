@@ -18,9 +18,7 @@
   align-items: center;
   gap: 28px;
   border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--canvas) 82%, transparent);
-  -webkit-backdrop-filter: saturate(140%) blur(14px);
-  backdrop-filter: saturate(140%) blur(14px);
+  background: var(--field);
   padding: 0 14px 0 16px;
 }
 
@@ -57,7 +55,7 @@
   font-family: var(--font-geist-mono), monospace;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.28em;
 }
 
 .nav {
@@ -80,6 +78,7 @@
 }
 
 .nav a:hover {
+  background: var(--panel);
   color: var(--text-primary);
 }
 
@@ -97,7 +96,7 @@
 }
 
 .nav .navActive {
-  color: var(--text-primary);
+  color: var(--yellow);
 }
 
 .nav .navActive::after {
