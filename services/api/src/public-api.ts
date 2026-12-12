@@ -3062,11 +3062,12 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       fail(response, 429, "RATE_LIMITED", "Too many requests.");
       return true;
     }
-    const perpMarketData = request.method === "GET"
-      && (url.pathname === "/v1/workspace/perps" || url.pathname.startsWith("/v1/workspace/perps/"));
+    const decimalMarketData = request.method === "GET"
+      && (url.pathname === "/v1/workspace/perps" || url.pathname.startsWith("/v1/workspace/perps/")
+        || url.pathname === "/v1/stocks/cover-quote");
     const run = async () => (request.method === "GET" ? readRoutes(url) : computeRoutes(request, url));
     run()
-      .then((body) => send(response, 200, body, perpMarketData))
+      .then((body) => send(response, 200, body, decimalMarketData))
       .catch((error: unknown) => {
         if (response.headersSent) return response.destroy();
         if (error instanceof RequestError) return fail(response, error.status, error.code, error.message);
