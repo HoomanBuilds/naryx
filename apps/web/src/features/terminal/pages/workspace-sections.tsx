@@ -1,16 +1,26 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import styles from "./workspace-sections.module.css";
 
 type WorkspaceSection = { id: string; title: string; content: ReactNode };
 
-export function WorkspaceSections({ label, sections }: {
+function subscribeHash(change: () => void) {
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
+}
+
+export function useWorkspaceHash() {
+  return useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
+}
+
+export function WorkspaceSections({ label, sections, initialSection }: {
   label: string;
+  initialSection?: string;
   sections: readonly [WorkspaceSection, ...WorkspaceSection[]];
 }) {
   const prefix = useId();
-  const [selected, setSelected] = useState(sections[0].id);
+  const [selected, setSelected] = useState(sections.find(({ id }) => id === initialSection)?.id ?? sections[0].id);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;

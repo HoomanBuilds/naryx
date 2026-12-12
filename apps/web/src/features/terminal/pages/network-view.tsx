@@ -1,13 +1,14 @@
 "use client";
 
 import { NaryxClient, type VerifiedCrossBatchClearing } from "@naryx/sdk";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChainIcon } from "@/features/brand/chain-icons";
 import { SolverMetrics } from "../pro/solver-metrics";
 import type { PrivateTerminalRuntimeHealth, RuntimeBoundaryHealth } from "../private-http-terminal-provider";
 import type { DomainId } from "../terminal-view-model";
-import { DOMAIN_META, DOMAIN_ORDER, domainHealth, domainLive, useTerminal, type HealthState } from "../shell/terminal-context";
+import { DOMAIN_META, DOMAIN_ORDER, domainHealth, domainLive, domainQuoting, useTerminal, type HealthState } from "../shell/terminal-context";
 import { CrossBatchDetail } from "./cross-batch-detail";
 import { CrossDomainApprovals } from "./cross-domain-approvals";
 import { SolverEvidence } from "./solver-evidence";
@@ -136,16 +137,19 @@ export function NetworkView() {
       ? "ENTRY BLOCKED, EXIT UNVERIFIED"
     : `ENTRY ${selectedIncidentScopes.every((entry) => entry.entryAllowed) ? "ALLOWED" : "BLOCKED"}, EXIT ${selectedIncidentScopes.every((entry) => entry.exitAllowed) ? "ALLOWED" : "BLOCKED"}`;
 
+  const selectedLive = domainLive(selectedDomain, runtimeHealth);
+  const selectedQuoting = domainQuoting(selectedDomain, runtimeHealth);
   const domains = (
     <>
       <div className={styles.networkOverview}>
         <section className={styles.card} aria-labelledby="execution-domains-title">
-          <div className={styles.cardHead}><h2 id="execution-domains-title">Execution domains</h2></div>
-          <div role="group" aria-label="Select an execution domain">
+          <div className={styles.cardHead}><h2 id="execution-domains-title">Test networks</h2></div>
+          <div role="group" aria-label="Select a test network">
             {DOMAIN_ORDER.map((domain) => {
               const meta = DOMAIN_META[domain];
               const health = domainHealth(domain, runtimeHealth);
               const status = statusOf(healthState, health, domainGateUp(domain, runtimeHealth));
+              const quotesOnly = status === "Unavailable" && domainQuoting(domain, runtimeHealth);
               return (
                 <button
                   key={domain}
@@ -159,12 +163,32 @@ export function NetworkView() {
                     <strong>{meta.label}</strong>
                     <small>{meta.network}</small>
                   </span>
-                  <span className={pillFor(status)}>{status}</span>
+                  <span className={pillFor(status)}>{quotesOnly ? "Quotes only" : status}</span>
                 </button>
               );
             })}
           </div>
         </section>
+        <section className={styles.card} aria-labelledby="network-status-title">
+          <div className={styles.cardHead}>
+            <h2 id="network-status-title">{selectedMeta.network}</h2>
+            {selectedLive || selectedQuoting ? <Link className={styles.ghost} href="/trade">{selectedLive ? "Open Trade" : "View quotes"}</Link> : null}
+          </div>
+          <p className={styles.domainStatus}>
+            {selectedLive ? "Package trading is available on this test network."
+              : selectedQuoting ? "Quotes are available. Package trading is currently unavailable."
+                : healthState === "checking" ? "Checking trading availability."
+                  : healthState === "unconfigured" ? "This terminal is connected to a local preview."
+                    : "Package trading is currently unavailable on this network."}
+          </p>
+          <dl className={`${styles.facts} ${styles.cardBody}`}>
+            <dt>Settlement</dt><dd>{selectedMeta.settlement}</dd>
+            <dt>Execution</dt><dd>{selectedMeta.executionMode}</dd>
+          </dl>
+        </section>
+      </div>
+      <details className={styles.disclosure}>
+        <summary>Technical readiness</summary>
         <section className={styles.card} aria-labelledby="ledger-title">
           <div className={styles.cardHead}>
             <ChainIcon chain={selectedDomain} size={16} />
@@ -193,20 +217,20 @@ export function NetworkView() {
             <dt>Incident evidence</dt><dd className={styles.mono}>{newestIncidentEvidence?.evidenceCommitment ?? "Not available"}</dd>
           </dl>
         </section>
-      </div>
-      <section className={styles.card} aria-labelledby="promotion-title">
-        <div className={styles.cardHead}>
-          <h2 id="promotion-title">Promotion boundary</h2>
-        </div>
-        <ol className={styles.promotionRail} aria-label="Environment promotion boundary">
-          {stages.map((stage) => (
-            <li key={stage.label}>
-              <strong>{stage.label}</strong>
-              <small>{stage.state}</small>
-            </li>
-          ))}
-        </ol>
-      </section>
+        <section className={styles.card} aria-labelledby="promotion-title">
+          <div className={styles.cardHead}>
+            <h2 id="promotion-title">Promotion boundary</h2>
+          </div>
+          <ol className={styles.promotionRail} aria-label="Environment promotion boundary">
+            {stages.map((stage) => (
+              <li key={stage.label}>
+                <strong>{stage.label}</strong>
+                <small>{stage.state}</small>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </details>
     </>
   );
   const clearing = (
@@ -375,7 +399,7 @@ export function NetworkView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <h1>Network</h1>
+        <div><h1>Network</h1><p>See which test networks support package trading and quotes.</p></div>
         <div className={styles.headActions}>
           <span className={healthState === "ok" ? styles.pillOk : healthState === "unavailable" ? styles.pillWarn : styles.pill}>{serviceLabel}</span>
           {healthState !== "unconfigured" ? (
@@ -396,10 +420,10 @@ export function NetworkView() {
       </div>
 
       <WorkspaceSections label="Network views" sections={[
-        { id: "domains", title: "Execution domains", content: domains },
+        { id: "domains", title: "Trading status", content: domains },
         { id: "clearing", title: "Clearing", content: clearing },
-        { id: "solvers", title: "Solvers", content: solvers },
-        { id: "approvals", title: "Approvals", content: <CrossDomainApprovals /> },
+        { id: "solvers", title: "Solver status", content: solvers },
+        { id: "approvals", title: "Operator approvals", content: <CrossDomainApprovals /> },
       ]} />
     </main>
   );

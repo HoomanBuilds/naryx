@@ -21,6 +21,15 @@ import { useMarketWorkspace } from "./use-market-workspace";
 import layout from "./pages.module.css";
 import styles from "./market-workspace.module.css";
 import events from "./events-view.module.css";
+import sectionStyles from "./workspace-sections.module.css";
+import { useWorkspaceHash } from "./workspace-sections";
+
+const EVENT_VIEWS = [
+  ["calendar", "Release calendar", "Find scheduled economic releases and set reminders.", "/events"],
+  ["predictions", "Prediction markets", "Explore outcome prices, history, and order books.", "/events?view=predictions"],
+  ["trading", "Devnet trading", "Trade outcomes or provide liquidity on Solana Devnet.", "/events?view=trading"],
+] as const;
+type EventView = typeof EVENT_VIEWS[number][0];
 
 const CATEGORIES = ["all", "finance", "economics", "crypto", "tech", "sports", "politics", "culture"] as const;
 const LABELS = { all: "All events", finance: "Equities & finance", economics: "Macro", crypto: "Crypto", tech: "Technology", sports: "Sports", politics: "Politics", culture: "Culture" };
@@ -265,6 +274,7 @@ function EventDetail({ baseUrl, event, perpSymbol, newsSymbol, initialOutcome }:
 export function EventsView() {
   const { publicApiBaseUrl } = useTerminal();
   const params = useSearchParams();
+  const hash = useWorkspaceHash();
   const rawSymbol = params.get("symbol")?.toUpperCase() ?? "";
   const initialSymbol = /^[A-Z0-9.-]{1,16}$/.test(rawSymbol) ? rawSymbol : null;
   const rawEvent = params.get("event") ?? "";
@@ -277,14 +287,27 @@ export function EventsView() {
   const initialMarket = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(rawPredict) ? rawPredict : null;
   const initialLiquidity = params.get("predictView") === "liquidity";
   const initialCategory = CATEGORIES.find((entry) => entry === params.get("category")) ?? "all";
-  return <EventsWorkspace key={`${initialSymbol ?? "all"}:${initialEvent ?? "all"}:${initialOutcome ?? "all"}:${perpSymbol ?? "all"}:${initialMarket ?? "all"}:${initialLiquidity}:${initialCategory}`}
-    baseUrl={publicApiBaseUrl} initialSymbol={initialSymbol} initialEvent={initialEvent} initialOutcome={initialOutcome}
-    perpSymbol={perpSymbol} initialMarket={initialMarket} initialLiquidity={initialLiquidity} initialCategory={initialCategory} />;
+  const requested = EVENT_VIEWS.find(([id]) => id === params.get("view"))?.[0];
+  const view = requested ?? (initialMarket || initialLiquidity || hash === "#predict-devnet" ? "trading"
+    : initialOutcome || (initialSymbol && initialCategory !== "economics") || (initialCategory !== "all" && initialCategory !== "economics") ? "predictions" : "calendar");
+  const description = EVENT_VIEWS.find(([id]) => id === view)?.[2];
+
+  return <main className={layout.page}>
+    <div className={layout.pageHead}><div><h1>Events</h1><p>{description}</p></div></div>
+    <nav className={sectionStyles.tabs} aria-label="Event views">
+      {EVENT_VIEWS.map(([id, label, , href]) => <Link key={id} href={href} aria-current={id === view ? "page" : undefined}>{label}</Link>)}
+    </nav>
+    {view === "trading" ? <PredictDevnetTrading key={`${initialMarket}:${initialLiquidity}:${initialEvent}`} baseUrl={publicApiBaseUrl}
+      referenceEventId={initialEvent} initialMarket={initialMarket} initialLiquidity={initialLiquidity} />
+      : <EventsWorkspace key={`${view}:${initialSymbol}:${initialEvent}:${initialOutcome}:${perpSymbol}:${initialCategory}`}
+        baseUrl={publicApiBaseUrl} view={view} initialSymbol={initialSymbol} initialEvent={initialEvent} initialOutcome={initialOutcome}
+        perpSymbol={perpSymbol} initialCategory={view === "calendar" ? "economics" : initialCategory} />}
+  </main>;
 }
 
-function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome, perpSymbol, initialMarket, initialLiquidity, initialCategory }: { baseUrl: string | null;
-  initialSymbol: string | null; initialEvent: string | null; initialOutcome: string | null; perpSymbol: string | null; initialMarket: string | null;
-  initialLiquidity: boolean; initialCategory: Category }) {
+function EventsWorkspace({ baseUrl, view, initialSymbol, initialEvent, initialOutcome, perpSymbol, initialCategory }: { baseUrl: string | null;
+  view: Exclude<EventView, "trading">; initialSymbol: string | null; initialEvent: string | null; initialOutcome: string | null;
+  perpSymbol: string | null; initialCategory: Category }) {
   const [category, setCategory] = useState<Category>(initialCategory);
   const [input, setInput] = useState(initialSymbol ?? "");
   const [query, setQuery] = useState(initialSymbol ?? "");
@@ -301,8 +324,8 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
   const watchedIds = new Set(watchlist.map((row) => row.id));
   const request = new URLSearchParams({ category, query });
   const { data, loading, error } = useMarketWorkspace<WorkspaceEventList>(baseUrl, `/v1/workspace/events?${request}`, 30_000);
-  const predictions = data?.predictions?.entries ?? [];
-  const calendar = category === "all" || category === "economics" ? (data?.calendar?.entries ?? []).filter((entry) => (
+  const predictions = view === "predictions" ? data?.predictions?.entries ?? [] : [];
+  const calendar = view === "calendar" ? (data?.calendar?.entries ?? []).filter((entry) => (
     query === "" || entry.title.toLowerCase().includes(query.toLowerCase())
   )) : [];
   const selectedId = selected ?? (watchedOnly ? watchlist[0]?.id : undefined);
@@ -313,15 +336,8 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
   const symbol = /^[A-Z0-9.-]{1,16}$/.test(newsSymbol) ? newsSymbol : null;
 
   return (
-    <main className={layout.page}>
-      <div className={layout.pageHead}>
-        <h1>Events</h1>
-        <div className={layout.headActions}>
-          <Link className={layout.ghost} href="#predict-devnet">Prediction trading</Link>
-        </div>
-      </div>
       <div className={events.workspace}>
-        <nav className={`${styles.panel} ${events.calendar}`} aria-label="Event calendar">
+        <nav className={`${styles.panel} ${events.calendar}`} aria-label={view === "calendar" ? "Release calendar" : "Prediction markets"}>
           {item ? <button ref={calendarToggle} className={events.calendarToggle} type="button" aria-controls="event-calendar-controls"
             aria-expanded={browsing} onClick={() => setBrowsing((open) => !open)}>
             {browsing ? "Hide events" : "Browse events"}
@@ -332,9 +348,9 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
                 <input type="search" aria-label="Search events" disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Search events" />
                 <button type="submit" className={layout.ghost} disabled={watchedOnly}>Search</button>
               </div>
-              <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
+              {view === "predictions" ? <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
                 {CATEGORIES.map((value) => <option key={value} value={value}>{LABELS[value]}</option>)}
-              </select></label>
+              </select></label> : null}
               <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => { setWatchedOnly(e.target.checked); select(null); }} /> Watching only</label>
             </form>
             <div className={events.eventList}>
@@ -351,12 +367,10 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
               </> : <>
                 {error ? <p className={styles.notice} role="status">{error}</p> : null}
                 {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
-                {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
-                {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
+                {view === "predictions" && data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
+                {view === "calendar" && data?.calendar === null ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
                 {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
-                {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
                 {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => selectEvent(entry.id)} />)}
-                {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
                 {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => selectEvent(entry.id)} />)}
               </>}
             </div>
@@ -365,14 +379,14 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
         <div className={styles.detailMain}>
           {item ? <EventDetail key={`event:${item.id}`} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} initialOutcome={item.id === initialEvent ? initialOutcome : null} />
             : <p className={styles.notice}>{selectedId === undefined ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
-          <div className={events.newsTools}>
-            <label className={styles.field}>News ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
-          </div>
-          {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
-          <PredictDevnetTrading key={`prediction:${initialMarket ?? item?.id ?? "all"}`} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null}
-            initialMarket={initialMarket} initialLiquidity={initialLiquidity} />
+          {view === "predictions" ? <details className={styles.rules}>
+            <summary>Company news</summary>
+            <div className={events.newsTools}>
+              <label className={styles.field}>Ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
+            </div>
+            {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
+          </details> : null}
         </div>
       </div>
-    </main>
   );
 }

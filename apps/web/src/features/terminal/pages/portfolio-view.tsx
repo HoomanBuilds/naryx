@@ -10,7 +10,6 @@ import { useSolanaWallet } from "@/features/wallet/solana-wallet";
 import { shortAddress, useWalletModal } from "@/features/wallet/wallet-modal";
 import type { DomainId } from "../terminal-view-model";
 import { DOMAIN_META, DOMAIN_ORDER, EXIT_UNAVAILABLE, domainLive, useTerminal } from "../shell/terminal-context";
-import { attemptsOf } from "../shell/attempt-index";
 import { useEvmBalances, useHyperliquidBalance, useSolanaBalance, type Amount, type ChainBalance } from "./use-balances";
 import { formatAtomicAmount, formatScaledInteger } from "../format";
 import { TransactionLink } from "../transaction-status";
@@ -27,7 +26,7 @@ import { StrategyEntryManager, StrategyLifecycleManager } from "./strategy-lifec
 import { StrategyNovation } from "./strategy-novation";
 import { usePositions } from "./use-positions";
 import { GAS_FAUCETS, TEST_USDC_GRANT, useTestUsdcFaucets } from "./use-test-usdc";
-import { WorkspaceSections } from "./workspace-sections";
+import { useWorkspaceHash, WorkspaceSections } from "./workspace-sections";
 import styles from "./pages.module.css";
 
 const POSITION_COLUMNS = ["Package", "Chain", "Size", "Entry notional", "State", ""];
@@ -150,7 +149,9 @@ function StrategyManagement({
 }
 
 export function PortfolioView() {
-  const { selectedDomain, setSelectedDomain, runtimeHealth, healthState, attempts, publicApiBaseUrl } = useTerminal();
+  const hash = useWorkspaceHash();
+  const initialSection = hash === "#testnet-credit" ? "credit" : hash === "#prediction-holdings" ? "predictions" : "holdings";
+  const { selectedDomain, setSelectedDomain, runtimeHealth, healthState, publicApiBaseUrl } = useTerminal();
   const router = useRouter();
   const { positions, loading: positionsLoading, unreadable } = usePositions();
   const solana = useSolanaWallet();
@@ -527,57 +528,44 @@ export function PortfolioView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <h1>Portfolio</h1>
-        <nav className={styles.headActions} aria-label="Portfolio shortcuts">
+        <div><h1>Portfolio</h1><p>Check wallet balances and manage your testnet positions.</p></div>
+        <div className={styles.headActions}>
+          {connectedCount === 0 ? <button className={styles.connect} type="button"
+            onClick={() => modal.open(DOMAIN_META[selectedDomain].wallet)}>Connect wallet</button> : null}
           {selectedDomain === "solana" ? <Link className={styles.ghost} href="/markets?view=perps&symbol=SOL#naryx-test-perp">SOL perpetual</Link> : null}
-          <Link className={styles.ghost} href="#prediction-holdings">Predictions</Link>
-          <Link className={styles.ghost} href="#testnet-credit">Credit</Link>
-        </nav>
-      </div>
-
-      <div className={styles.summary}>
-        <div>
-          <span>Testnet USDC</span>
-          <strong>{usdcTotal !== null ? `$${usdcTotal}` : "-"}</strong>
-          <small>{usdcPartial ? "Partial: some balances not read" : "Solana, Base, and Arbitrum accounts"}</small>
-        </div>
-        <div>
-          <span>Open packages</span>
-          <strong>{(positionsLoading || strategyPositions.loading) && positions.length + strategyPositions.positions.length === 0 ? "-" : positions.length + strategyPositions.positions.length}</strong>
-          <small>{unreadable.length > 0 || strategyPositions.unreadable.length > 0 ? "Some sources could not be read" : "Read from each network and the strategy store"}</small>
-        </div>
-        <div>
-          <span>Local package attempts</span>
-          <strong>{attemptsOf(attempts, [solanaAddress, evmAddress].filter((owner): owner is string => owner !== null)).length}</strong>
-          <small>For connected wallets</small>
-        </div>
-        <div>
-          <span>Accounts connected</span>
-          <strong>{connectedCount} of 2</strong>
-          <small>Solana and one EVM account</small>
         </div>
       </div>
 
-      <div className={styles.portfolioOverview}>
-        {balancesPanel}
-        {positionsPanel}
-      </div>
-
-      <Suspense fallback={null}>
-        <StrategyManagement
-          baseUrl={publicApiBaseUrl}
-          connected={connectedCount > 0}
-          strategies={intelligence.rows}
-          refresh={intelligence.refresh}
-        />
-      </Suspense>
-
-      <div className={styles.portfolioServices}>
-        <PredictPositions baseUrl={publicApiBaseUrl} />
-        <AaveTestnetCredit />
-      </div>
-
-      <WorkspaceSections label="Portfolio tools" sections={[
+      <WorkspaceSections key={initialSection} label="Portfolio views" initialSection={initialSection} sections={[
+        { id: "holdings", title: "Holdings", content: <>
+          {connectedCount > 0 ? <div className={styles.summary} aria-label="Holdings summary">
+            <div>
+              <span>Testnet USDC</span>
+              <strong>{usdcTotal !== null ? `$${usdcTotal}` : "-"}</strong>
+              {usdcPartial ? <small>Some balances could not be read</small> : null}
+            </div>
+            <div>
+              <span>Open packages</span>
+              <strong>{(positionsLoading || strategyPositions.loading) && positions.length + strategyPositions.positions.length === 0
+                ? "-" : positions.length + strategyPositions.positions.length}</strong>
+              {unreadable.length > 0 || strategyPositions.unreadable.length > 0 ? <small>Some positions could not be read</small> : null}
+            </div>
+          </div> : null}
+          <div className={styles.portfolioOverview}>
+            {balancesPanel}
+            {positionsPanel}
+          </div>
+          {connectedCount > 0 ? <Suspense fallback={null}>
+            <StrategyManagement
+              baseUrl={publicApiBaseUrl}
+              connected
+              strategies={intelligence.rows}
+              refresh={intelligence.refresh}
+            />
+          </Suspense> : null}
+        </> },
+        { id: "predictions", title: "Predictions", content: <PredictPositions baseUrl={publicApiBaseUrl} /> },
+        { id: "credit", title: "Credit", content: <AaveTestnetCredit /> },
         { id: "risk", title: "Risk", content: <>
           {intelligence.rows.length === 0 && riskDomainIds.length === 0 ? (
             <section className={styles.card} aria-label="Portfolio risk">

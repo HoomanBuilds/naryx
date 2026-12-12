@@ -368,7 +368,7 @@ export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
   const path = owner ? `/v1/workspace/predict/positions?${new URLSearchParams({ owner })}` : null;
   const { data, error, loading } = useMarketWorkspace<{ positions: (Market & Omit<Position, "collateralMicros">)[]; unavailableMarkets: number }>(baseUrl, path, 25_000);
   return <section className={styles.panel} aria-labelledby="prediction-holdings">
-    <div className={styles.panelHead}><h2 id="prediction-holdings">Prediction positions</h2><Link href="/events#predict-devnet">Browse Devnet markets</Link></div>
+    <div className={styles.panelHead}><h2 id="prediction-holdings">Prediction positions</h2><Link href="/events?view=trading#predict-devnet">Browse Devnet markets</Link></div>
     {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("solana")}>Connect Solana wallet</button></div> : null}
     {owner && (error || data?.unavailableMarkets) ? <p className={styles.notice}>Some PREDICT positions could not be read.</p> : null}
     {owner && loading ? <p className={styles.notice}>Reading your Devnet outcome tokens.</p> : null}

@@ -468,14 +468,22 @@ export function ActivityView() {
     <>
       <section className={styles.card} aria-labelledby="packages-title">
         <div className={styles.cardHead}>
-          <h2 id="packages-title">Packages</h2>
-          <p>Select a package to see its receipts.</p>
+          <div><h2 id="packages-title">Package history</h2><p>Select a trade to review its status and receipt.</p></div>
+          {attempts.length > 0 ? <button
+            type="button"
+            className={styles.ghost}
+            title="Clear records stored in this browser"
+            onClick={() => { setOpenId(null); setProofReceiptHash(null); clearAttempts(owners); }}
+          >Clear local list</button> : null}
         </div>
+        {privateProvider === null && attempts.length > 0 ? (
+          <p className={styles.notice}>Live trade status is unavailable. Showing trades recorded in this browser.</p>
+        ) : null}
         <div className={styles.scroll}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">Started</th>
+                <th scope="col">Submitted</th>
                 <th scope="col">Chain</th>
                 <th scope="col">Side</th>
                 <th scope="col" className={styles.num}>Size</th>
@@ -490,7 +498,7 @@ export function ActivityView() {
                 <tr>
                   <td colSpan={8}>
                     <div className={styles.empty}>
-                      <strong>No packages yet</strong>
+                      <strong>No package trades yet</strong>
                       <p>Prepare or trade a package to see its status and receipts here.</p>
                       <Link href="/trade">Go to Trade</Link>
                     </div>
@@ -634,7 +642,7 @@ export function ActivityView() {
         <div className={styles.cardHead}>
           <div>
             <h2 id="advanced-orders-title">Advanced orders</h2>
-            <p>Conditional, scheduled, and TWAP orders the connected wallets own: every waiting order plus the most recent finished ones. Trigger and schedule terms stay private until the owner signs a one-time read. Cancelling needs the owner&apos;s signature.</p>
+            <p>View your conditional, scheduled, and TWAP orders. Reveal private terms or cancel an order with your wallet.</p>
             {advancedReveal.state !== null && advancedReveal.state.phase !== "busy" ? (
               <p className={styles.readNote} role={advancedReveal.state.phase === "error" ? "alert" : "status"}>{advancedReveal.state.text}</p>
             ) : null}
@@ -743,8 +751,8 @@ export function ActivityView() {
         <section className={styles.card} aria-labelledby="package-book-orders-title">
           <div className={styles.cardHead}>
             <div>
-              <h2 id="package-book-orders-title">Package book orders</h2>
-              <p>The connected wallets&apos; package-book orders as the service lists them: every resting order plus the most recent closed ones, with this browser&apos;s records the service did not list. Select one to verify its settlement allocation.</p>
+              <h2 id="package-book-orders-title">Open and past package orders</h2>
+              <p>Track fills and remaining size for your orders. Select an order to review its settlement.</p>
             </div>
           </div>
           {publicApiBaseUrl === null || bookFailures.length > 0 ? (
@@ -1012,30 +1020,14 @@ export function ActivityView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <h1>Activity</h1>
-        {attempts.length > 0 ? (
-          <div className={styles.headActions}>
-            <button
-              type="button"
-              className={styles.ghost}
-              title="Removes this browser's record only; packages the service lists for your wallets stay."
-              onClick={() => { setOpenId(null); setProofReceiptHash(null); clearAttempts(owners); }}
-            >
-              Clear local list
-            </button>
-          </div>
-        ) : null}
+        <div><h1>Activity</h1><p>Track orders, package trades, and settlement receipts for your wallets.</p></div>
       </div>
 
-      {privateProvider === null && attempts.length > 0 ? (
-        <p className={styles.notice}>The private terminal service is not configured, so lifecycle state cannot be read. The list below is this browser&apos;s record only.</p>
-      ) : null}
-
       <WorkspaceSections label="Activity views" sections={[
-        { id: "packages", title: "Packages", content: packagesView },
-        { id: "advanced", title: "Advanced orders", content: advancedView },
-        { id: "book", title: "Book orders", content: bookView },
-        { id: "receipts", title: "Strategy receipts", content: receiptsView },
+        { id: "packages", title: "Trades", content: packagesView },
+        { id: "book", title: "Open and past orders", content: bookView },
+        { id: "advanced", title: "Scheduled and conditional", content: advancedView },
+        { id: "receipts", title: "Receipts", content: receiptsView },
       ]} />
     </main>
   );
