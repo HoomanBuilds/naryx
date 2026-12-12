@@ -25,6 +25,7 @@ import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
 import { AllMarketsBoard } from "./all-markets-board";
 import { StockDesk } from "./stock-desk";
+import { WorkspaceSections } from "./workspace-sections";
 import marketStyles from "./market-workspace.module.css";
 import styles from "./pages.module.css";
 
@@ -164,137 +165,12 @@ function PackageMarkets() {
   const { curve, status: curveStatus } = usePublicSeriesCurve(publicApiBaseUrl, selectedCurveSeriesId, curveSizes);
   const validCurveSizes = /^(?:[1-9][0-9]{0,30})(?:,(?:[1-9][0-9]{0,30})){0,15}$/.test(curveSizesInput);
 
-  return (
+  const marketsView = (
     <>
-      <div className={marketStyles.packageStatus}>
-        <div className={styles.headActions}>
-          <span className={status?.state === "live" ? styles.pillOk : status?.state === "stale" ? styles.pillWarn : styles.pill}>
-            {status?.state === "live" ? "Live markets" : status?.state === "stale" ? "Stale markets" : status?.state === "loading" ? "Loading markets" : "Markets unavailable"}
-          </span>
-          {catalogue === null ? null : (
-            <span className={catalogue.state === "verified" ? styles.pillOk : catalogue.state === "rejected" ? styles.pillBad : styles.pill} title={catalogue.detail}>
-              {catalogue.state === "verified" ? "Catalogue verified" : catalogue.state === "rejected" ? "Catalogue rejected" : catalogue.state === "loading" ? "Reading catalogue" : "No catalogue"}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {catalogue !== null && (catalogue.state === "rejected" || catalogue.state === "unavailable") ? (
-        <p className={styles.notice} role="status">{catalogue.detail}</p>
-      ) : null}
-
-      <section className={styles.summary} aria-label="Package market summary">
-        <div><span>Open markets</span><strong>{markets.length}</strong><small>Native package books</small></div>
-        <div><span>With executable depth</span><strong>{executable}</strong><small>At least one quoted side</small></div>
-        <div><span>Strategy templates</span><strong>{templates}</strong><small>Published economic series</small></div>
-        <div><span>Execution domains</span><strong>{domains}</strong><small>Across active catalogue entries</small></div>
-      </section>
-
-      <OnchainStandingBook baseUrl={privateApiBaseUrl} />
-
-      <NativeCashMarkets />
-
-      <section className={styles.card} aria-labelledby="opportunity-scanner-title">
-        <div className={styles.cardHead}>
-          <div>
-            <h2 id="opportunity-scanner-title">Executable opportunity scanner</h2>
-            <p>{opportunityStatus?.detail ?? "Configure the public market API to scan executable package depth."}</p>
-          </div>
-          <form
-            className={styles.scanControls}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!/^[1-9][0-9]*$/.test(scanSizeInput)) return;
-              setScanSize(BigInt(scanSizeInput));
-            }}
-          >
-            <label>
-              <span>Package size</span>
-              <input
-                inputMode="numeric"
-                pattern="[1-9][0-9]*"
-                value={scanSizeInput}
-                onChange={(event) => setScanSizeInput(event.target.value)}
-                aria-invalid={!/^[1-9][0-9]*$/.test(scanSizeInput)}
-              />
-            </label>
-            <button type="submit" className={styles.ghost} disabled={!/^[1-9][0-9]*$/.test(scanSizeInput)}>Scan depth</button>
-          </form>
-        </div>
-        <div className={styles.evidenceBar}>
-          <span className={opportunityStatus?.state === "live" ? styles.pillOk : opportunityStatus?.state === "stale" ? styles.pillWarn : styles.pill}>
-            {opportunityStatus?.state === "live" ? "Executable" : opportunityStatus?.state === "stale" ? "Last verified" : "Scanning"}
-          </span>
-          <p>Direct resting liquidity only. Every shown side can fill the full size. Last trade is observed evidence, not a quote.</p>
-        </div>
-        {opportunities.length === 0 ? (
-          <div className={styles.empty}>
-            <strong>No direct book can fill this size</strong>
-            <p>Try a smaller package size or wait for firm liquidity. Partial and implied depth are excluded.</p>
-          </div>
-        ) : (
-          <div className={styles.scroll}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Package market</th>
-                  <th className={styles.num}>Executable bid</th>
-                  <th className={styles.num}>Executable ask</th>
-                  <th className={styles.num}>Spread at size</th>
-                  <th className={styles.num}>Last observed</th>
-                  <th aria-label="Action" />
-                </tr>
-              </thead>
-              <tbody>
-                {opportunities.map((opportunity, index) => (
-                  <tr key={opportunity.packageMarketId}>
-                    <td className={styles.num}>{index + 1}</td>
-                    <td>
-                      <span className={styles.cellStack}>
-                        <strong title={opportunity.packageMarketId}>{packageMarketName(opportunity)}</strong>
-                        <small className={styles.cellDetail}>{packageMarketVariant(opportunity) ?? "Package market"}</small>
-                      </span>
-                    </td>
-                    <td className={styles.num}>{opportunity.bid?.averagePriceTicks.toString() ?? "-"}</td>
-                    <td className={styles.num}>{opportunity.ask?.averagePriceTicks.toString() ?? "-"}</td>
-                    <td className={styles.num}>{opportunity.spreadAtSizeTicks?.toString() ?? "One-sided"}</td>
-                    <td className={styles.num}>
-                      <span className={styles.cellStack}>
-                        <strong>{opportunity.lastTrade?.priceTicks.toString() ?? "-"}</strong>
-                        <small className={styles.cellDetail}>{opportunity.lastTrade === null ? "No observed trade" : `${opportunity.lastTrade.quantity.toString()} units`}</small>
-                      </span>
-                    </td>
-                    <td>
-                      <Link className={styles.ghost} href={`/trade?market=${encodeURIComponent(opportunity.packageMarketId)}`} prefetch={false}>
-                        Open book
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <StrategyComparison
-        selectedIds={comparisonIds}
-        markets={markets}
-        opportunities={opportunities}
-        size={scanSize}
-        remove={(marketId) => setComparisonIds((current) => current.filter((id) => id !== marketId))}
-        clear={() => setComparisonIds([])}
-      />
-
-      <PaperTradingLab baseUrl={publicApiBaseUrl} opportunities={opportunities} scanSize={scanSize} />
-
-      <StrategyGraphStudio baseUrl={publicApiBaseUrl} />
-
       <section className={styles.card} aria-labelledby="market-list-title">
         <div className={styles.cardHead}>
           <div>
-            <h2 id="market-list-title">Package exchange</h2>
+            <h2 id="market-list-title">Markets</h2>
             <p>{status?.detail ?? "Configure the public market API to discover package markets."}</p>
           </div>
           <div className={styles.marketTools}>
@@ -315,7 +191,7 @@ function PackageMarkets() {
               <input
                 type="search"
                 value={query}
-                placeholder="Search market, asset, chain"
+                placeholder="Search markets"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
@@ -427,9 +303,102 @@ function PackageMarkets() {
           </div>
         )}
       </section>
+      <StrategyComparison
+        selectedIds={comparisonIds}
+        markets={markets}
+        opportunities={opportunities}
+        size={scanSize}
+        remove={(marketId) => setComparisonIds((current) => current.filter((id) => id !== marketId))}
+        clear={() => setComparisonIds([])}
+      />
+    </>
+  );
 
-      <RegistryBrowser baseUrl={publicApiBaseUrl} />
-
+  const liquidityView = (
+    <>
+      <section className={styles.card} aria-labelledby="opportunity-scanner-title">
+        <div className={styles.cardHead}>
+          <div>
+            <h2 id="opportunity-scanner-title">Executable depth</h2>
+            <p>{opportunityStatus?.detail ?? "Configure the public market API to scan executable package depth."}</p>
+          </div>
+          <form
+            className={styles.scanControls}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!/^[1-9][0-9]*$/.test(scanSizeInput)) return;
+              setScanSize(BigInt(scanSizeInput));
+            }}
+          >
+            <label>
+              <span>Package size</span>
+              <input
+                inputMode="numeric"
+                pattern="[1-9][0-9]*"
+                value={scanSizeInput}
+                onChange={(event) => setScanSizeInput(event.target.value)}
+                aria-invalid={!/^[1-9][0-9]*$/.test(scanSizeInput)}
+              />
+            </label>
+            <button type="submit" className={styles.ghost} disabled={!/^[1-9][0-9]*$/.test(scanSizeInput)}>Scan depth</button>
+          </form>
+        </div>
+        <div className={styles.evidenceBar}>
+          <span className={opportunityStatus?.state === "live" ? styles.pillOk : opportunityStatus?.state === "stale" ? styles.pillWarn : styles.pill}>
+            {opportunityStatus?.state === "live" ? "Executable" : opportunityStatus?.state === "stale" ? "Last verified" : "Scanning"}
+          </span>
+          <p>Each quoted side can fill the requested size from direct resting liquidity.</p>
+        </div>
+        {opportunities.length === 0 ? (
+          <div className={styles.empty}>
+            <strong>No direct book can fill this size</strong>
+            <p>Try a smaller package size or wait for firm liquidity. Partial and implied depth are excluded.</p>
+          </div>
+        ) : (
+          <div className={styles.scroll}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Package market</th>
+                  <th className={styles.num}>Executable bid</th>
+                  <th className={styles.num}>Executable ask</th>
+                  <th className={styles.num}>Spread at size</th>
+                  <th className={styles.num}>Last observed</th>
+                  <th aria-label="Action" />
+                </tr>
+              </thead>
+              <tbody>
+                {opportunities.map((opportunity, index) => (
+                  <tr key={opportunity.packageMarketId}>
+                    <td className={styles.num}>{index + 1}</td>
+                    <td>
+                      <span className={styles.cellStack}>
+                        <strong title={opportunity.packageMarketId}>{packageMarketName(opportunity)}</strong>
+                        <small className={styles.cellDetail}>{packageMarketVariant(opportunity) ?? "Package market"}</small>
+                      </span>
+                    </td>
+                    <td className={styles.num}>{opportunity.bid?.averagePriceTicks.toString() ?? "-"}</td>
+                    <td className={styles.num}>{opportunity.ask?.averagePriceTicks.toString() ?? "-"}</td>
+                    <td className={styles.num}>{opportunity.spreadAtSizeTicks?.toString() ?? "One-sided"}</td>
+                    <td className={styles.num}>
+                      <span className={styles.cellStack}>
+                        <strong>{opportunity.lastTrade?.priceTicks.toString() ?? "-"}</strong>
+                        <small className={styles.cellDetail}>{opportunity.lastTrade === null ? "No observed trade" : `${opportunity.lastTrade.quantity.toString()} units`}</small>
+                      </span>
+                    </td>
+                    <td>
+                      <Link className={styles.ghost} href={`/trade?market=${encodeURIComponent(opportunity.packageMarketId)}`} prefetch={false}>
+                        Open book
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
       <section className={styles.card} aria-labelledby="series-curve-title">
         <div className={styles.cardHead}>
           <div>
@@ -510,8 +479,54 @@ function PackageMarkets() {
           </>
         )}
       </section>
+      <OnchainStandingBook baseUrl={privateApiBaseUrl} />
 
+      <NativeCashMarkets />
+    </>
+  );
+
+  const strategyView = (
+    <>
+      <PaperTradingLab baseUrl={publicApiBaseUrl} opportunities={opportunities} scanSize={scanSize} />
+
+      <StrategyGraphStudio baseUrl={publicApiBaseUrl} />
       <MarketAlerts markets={markets} />
+      <RegistryBrowser baseUrl={publicApiBaseUrl} />
+    </>
+  );
+
+  return (
+    <>
+      <header className={styles.pageHead}>
+        <h2 className={marketStyles.packageTitle}>Package exchange</h2>
+        <div className={styles.headActions}>
+          <span className={status?.state === "live" ? styles.pillOk : status?.state === "stale" ? styles.pillWarn : styles.pill}>
+            {status?.state === "live" ? "Live markets" : status?.state === "stale" ? "Stale markets" : status?.state === "loading" ? "Loading markets" : "Markets unavailable"}
+          </span>
+          {catalogue === null ? null : (
+            <span className={catalogue.state === "verified" ? styles.pillOk : catalogue.state === "rejected" ? styles.pillBad : styles.pill} title={catalogue.detail}>
+              {catalogue.state === "verified" ? "Catalogue verified" : catalogue.state === "rejected" ? "Catalogue rejected" : catalogue.state === "loading" ? "Reading catalogue" : "No catalogue"}
+            </span>
+          )}
+        </div>
+      </header>
+
+      {catalogue !== null && (catalogue.state === "rejected" || catalogue.state === "unavailable") ? (
+        <p className={styles.notice} role="status">{catalogue.detail}</p>
+      ) : null}
+
+      <section className={styles.summary} aria-label="Package market summary">
+        <div><span>Open markets</span><strong>{markets.length}</strong></div>
+        <div><span>With executable depth</span><strong>{executable}</strong></div>
+        <div><span>Strategy templates</span><strong>{templates}</strong></div>
+        <div><span>Execution domains</span><strong>{domains}</strong></div>
+      </section>
+
+      <WorkspaceSections label="Package exchange views" sections={[
+        { id: "markets", title: "Markets", content: marketsView },
+        { id: "liquidity", title: "Liquidity", content: liquidityView },
+        { id: "strategy", title: "Strategy tools", content: strategyView },
+      ]} />
     </>
   );
 }

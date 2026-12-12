@@ -1,0 +1,27 @@
+.workspace { display: grid; min-width: 0; gap: 8px; }
+
+.tabs {
+  display: flex;
+  min-width: 0;
+  gap: 18px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-soft);
+  padding-inline: 4px;
+}
+
+.tabs button {
+  flex: none;
+  min-height: 42px;
+  border-bottom: 2px solid transparent;
+  padding: 0 4px;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tabs button:hover, .tabs button[aria-selected="true"] { color: var(--text-primary); }
+.tabs button[aria-selected="true"] { border-bottom-color: var(--yellow); }
+.tabs button:focus-visible, .panel:focus-visible { outline: 1px solid var(--yellow); outline-offset: -2px; }
+.panel:not([hidden]) { display: grid; min-width: 0; gap: 12px; }
