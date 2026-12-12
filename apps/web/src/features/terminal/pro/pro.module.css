@@ -147,7 +147,7 @@
 
 .panelTabs > .tabActive,
 .panelTabs > .tabActive:hover {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .panelTabs > .tabActive::after {
@@ -340,7 +340,7 @@
 
 .marketSwitcherTrigger:hover,
 .marketSwitcherTrigger[aria-expanded="true"] {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .marketSwitcherTrigger:focus-visible,
@@ -427,11 +427,11 @@
 
 .marketSwitcherSelected {
   border-left-color: var(--yellow);
-  background: var(--yellow-soft);
+  background: var(--panel-raised);
 }
 
 .marketSwitcherSelected .marketSwitcherOptionText strong {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .marketSwitcherOptionText {
@@ -621,8 +621,8 @@
 
 .intervals .intervalActive,
 .intervals .intervalActive:hover {
-  background: var(--yellow-soft);
-  color: var(--yellow);
+  background: var(--panel-raised);
+  color: var(--text-primary);
 }
 
 .iconGroup {
@@ -656,8 +656,8 @@
 
 .iconGroup .iconActive,
 .iconGroup .iconActive:hover {
-  background: var(--yellow-soft);
-  color: var(--yellow);
+  background: var(--panel-raised);
+  color: var(--text-primary);
 }
 
 .iconGroup svg,
@@ -833,7 +833,7 @@
   border: 0;
   background: transparent;
   padding: 2px 0;
-  color: var(--yellow);
+  color: var(--text-primary);
   font: inherit;
   cursor: pointer;
 }
@@ -886,8 +886,8 @@
 }
 
 .chartTools button[aria-pressed="true"] {
-  background: var(--yellow-soft);
-  color: var(--yellow);
+  background: var(--panel-raised);
+  color: var(--text-primary);
   box-shadow: inset 2px 0 var(--yellow);
 }
 

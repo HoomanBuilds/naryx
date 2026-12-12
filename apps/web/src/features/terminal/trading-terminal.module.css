@@ -382,7 +382,7 @@
   bottom: 3px;
   left: 0;
   width: 2px;
-  background: var(--yellow);
+  background: var(--line-strong);
   content: "";
 }
 
@@ -488,8 +488,8 @@
 }
 
 .strategyCatalogueList button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--yellow) 55%, var(--line));
-  background: color-mix(in srgb, var(--yellow) 7%, transparent);
+  border-color: var(--line-strong);
+  background: var(--panel-raised);
 }
 
 .strategyCatalogueList button > span {
@@ -621,7 +621,7 @@
 }
 
 .strategyPresets output {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .lifecycleSelector {
@@ -649,9 +649,9 @@
 }
 
 .lifecycleSelector .lifecycleActive {
-  border-color: var(--yellow);
-  background: var(--yellow);
-  color: var(--yellow-ink);
+  border-color: var(--line-strong);
+  background: var(--panel-raised);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -681,8 +681,8 @@
   left: 2px;
   width: calc(50% - 3px);
   border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--yellow) 12%, var(--field));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yellow) 48%, transparent);
+  background: var(--panel-raised);
+  box-shadow: none;
   transition:
     transform 0.28s var(--ease-out),
     background-color 0.28s var(--ease-out),
@@ -715,7 +715,7 @@
 .sideSwitch .sideEntryActive:hover,
 .sideSwitch .sideExitActive,
 .sideSwitch .sideExitActive:hover {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .orderTypes {
@@ -803,7 +803,7 @@
 }
 
 .sizeBox:focus-within {
-  border-color: var(--yellow);
+  border-color: var(--line-strong);
 }
 
 .sizeBox label {
@@ -886,9 +886,9 @@
 
 .presets .presetActive,
 .presets .presetActive:hover {
-  border-color: color-mix(in srgb, var(--yellow) 40%, var(--line));
-  background: color-mix(in srgb, var(--yellow) 6%, var(--field));
-  color: var(--yellow);
+  border-color: var(--line-strong);
+  background: var(--panel-raised);
+  color: var(--text-primary);
 }
 
 .ticketRow {
@@ -1212,7 +1212,7 @@
 }
 
 .summaryCard[data-quoted="true"] .summaryHeading {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .summaryRow {
@@ -1418,7 +1418,7 @@
 }
 
 .strategyPrepareForm input:focus-visible {
-  border-color: var(--yellow);
+  border-color: var(--line-strong);
   outline: 0;
 }
 
@@ -1469,7 +1469,7 @@
 
 .quoteCandidateSelected {
   box-shadow: inset 2px 0 0 var(--yellow);
-  background: color-mix(in srgb, var(--yellow) 4%, var(--field));
+  background: var(--panel-raised);
 }
 
 .quoteCandidate:focus-visible,

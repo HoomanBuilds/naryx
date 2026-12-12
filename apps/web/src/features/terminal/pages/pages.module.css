@@ -510,8 +510,8 @@
 }
 
 .graphNodeSelected {
-  border-color: var(--yellow);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--yellow) 30%, transparent);
+  border-color: var(--line-strong);
+  box-shadow: none;
 }
 
 .graphNode header,
@@ -899,10 +899,10 @@
 }
 
 .watching {
-  border: 1px solid color-mix(in srgb, var(--yellow) 60%, var(--line));
+  border: 1px solid var(--line-strong);
   border-radius: 7px;
-  background: color-mix(in srgb, var(--yellow) 12%, transparent);
-  color: var(--yellow);
+  background: var(--panel-raised);
+  color: var(--text-primary);
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 500;
@@ -1104,7 +1104,7 @@ a.ghost {
 }
 
 .timeline li:last-child i {
-  border-color: var(--yellow);
+  border-color: var(--line-strong);
 }
 
 .timeline strong {

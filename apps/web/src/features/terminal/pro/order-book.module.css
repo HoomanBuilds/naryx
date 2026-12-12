@@ -35,18 +35,18 @@
 
 .empty button {
   margin-top: 6px;
-  border: 1px solid var(--yellow-edge);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
-  background: var(--yellow-soft);
+  background: var(--panel-raised);
   padding: 7px 12px;
-  color: var(--yellow);
+  color: var(--text-primary);
   font-size: 11px;
   cursor: pointer;
 }
 
 .empty button:hover {
-  border-color: var(--yellow);
-  color: var(--yellow);
+  border-color: var(--text-dim);
+  color: var(--text-primary);
 }
 
 .empty button:focus-visible {

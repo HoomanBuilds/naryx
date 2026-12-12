@@ -96,7 +96,7 @@
 }
 
 .nav .navActive {
-  color: var(--yellow);
+  color: var(--text-primary);
 }
 
 .nav .navActive::after {
@@ -232,7 +232,7 @@
 }
 
 .networkList .networkOptionOn {
-  background: var(--yellow-soft);
+  background: var(--panel-raised);
   box-shadow: inset 2px 0 var(--yellow);
 }
 
