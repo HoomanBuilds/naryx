@@ -48,7 +48,7 @@ function readAccount(client: SpotReadClient, market: TestnetSpotMarket, owner: A
 }
 
 type Draft = { side: BaseSpotSide; size: string; slippage: string };
-type Quote = { side: BaseSpotSide; amountIn: bigint; expectedOut: bigint; minOut: bigint; deadline: bigint };
+type Quote = { side: BaseSpotSide; amountIn: bigint; expectedOut: bigint; minOut: bigint; deadline: bigint; approvalRequired: boolean };
 type Submission = { hash: Hex; purpose: "approval" | "swap"; quote: Quote };
 type Fill = { spent: bigint; received: bigint; gas: bigint };
 
@@ -141,6 +141,7 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
   const balance = snapshot.data?.[side === "buy" ? 1 : 0];
   const outputBalance = snapshot.data?.[side === "buy" ? 0 : 1];
   const enough = balance !== undefined && atoms <= balance;
+  const onNetwork = wallet.onChain(domain);
 
   async function confirm(submission: Submission) {
     if (!client || !owner) return;
@@ -169,15 +170,19 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
     setStatus(null);
     try {
       if (action === "confirm") { if (pending) await confirm(pending); return; }
+      if (!onNetwork) return;
       await verifyVenue(client, market);
       const block = await client.getBlock();
       if (action === "quote") {
         setQuote(null);
-        const [expected] = await client.readContract({ address: market.quoter.address, abi: BASE_SPOT_QUOTER_ABI,
-          functionName: "quoteExactInputSingle", args: [{ tokenIn: input.address, tokenOut: output.address, amountIn: atoms, fee: market.fee, sqrtPriceLimitX96: BigInt(0) }] });
+        const [[expected], allowance] = await Promise.all([
+          client.readContract({ address: market.quoter.address, abi: BASE_SPOT_QUOTER_ABI,
+            functionName: "quoteExactInputSingle", args: [{ tokenIn: input.address, tokenOut: output.address, amountIn: atoms, fee: market.fee, sqrtPriceLimitX96: BigInt(0) }] }),
+          client.readContract({ address: input.address, abi: erc20Abi, functionName: "allowance", args: [owner, market.router] }),
+        ]);
         const minOut = expected * (BigInt(10_000) - BigInt(slippage)) / BigInt(10_000);
         if (minOut <= BigInt(0)) throw new Error("The pool cannot quote this size.");
-        setQuote({ side, amountIn: atoms, expectedOut: expected, minOut, deadline: block.timestamp + BigInt(180) });
+        setQuote({ side, amountIn: atoms, expectedOut: expected, minOut, deadline: block.timestamp + BigInt(180), approvalRequired: allowance < atoms });
         return;
       }
       if (!quote || quote.side !== side || quote.amountIn !== atoms) return;
@@ -188,6 +193,10 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
       ]);
       if (available < atoms) throw new Error("The wallet no longer has the quoted input balance.");
       const approval = allowance < atoms;
+      if (approval !== quote.approvalRequired) {
+        setQuote(null);
+        throw new Error("Token allowance changed. Get a fresh quote.");
+      }
       const tx = approval ? { to: input.address, value: "0", data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [market.router, atoms] }) }
         : testnetSpotTransaction(market, owner, side, atoms, quote.minOut, quote.deadline);
       await client.call({ account: owner, to: tx.to, data: tx.data });
@@ -210,9 +219,14 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
 
   const filled = result?.fill;
   const resultAssets = result ? testnetSpotAssets(market, result.side) : null;
-  const locked = busy || pending !== null;
+  const locked = busy || wallet.switching || pending !== null;
   const presets = side === "buy" ? ["10", "25", "100", "250"] : ["0.001", "0.005", "0.01", "0.05"];
-  return <form className={spot.form} onSubmit={(event) => { event.preventDefault(); if (!owner) { modal.open("evm"); return; } if (atoms > BigInt(0) && !locked) void run("quote"); }}>
+  const message = status ?? (!onNetwork ? wallet.error : null);
+  return <form className={spot.form} onSubmit={(event) => {
+    event.preventDefault();
+    if (!owner) modal.open("evm");
+    else if (onNetwork && !quote && atoms > BigInt(0) && !locked) void run("quote");
+  }}>
     <div className={spot.sides} role="group" aria-label="Side">
       {(["buy", "sell"] as const).map((value) => <button key={value} type="button" aria-pressed={side === value} disabled={locked}
         onClick={() => { if (value !== side) updateDraft({ side: value, size: value === "buy" ? "25" : "0.005" }); }}>{value === "buy" ? "Buy WETH" : "Sell WETH"}</button>)}
@@ -239,13 +253,18 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
     {quote && !enough ? <p className={spot.note}>The wallet balance is unavailable or below the required input.</p> : null}
     {!owner ? <button type="submit" className={spot.primary}>Connect EVM wallet</button>
       : !client ? <button type="button" className={spot.primary} disabled>{network} RPC unavailable</button>
-      : quote ? wallet.onChain(domain)
-        ? <button type="button" className={spot.primary} disabled={locked || !enough} onClick={() => void run("swap")}>{busy ? "Waiting for wallet" : side === "buy" ? "Approve or buy WETH" : "Approve or sell WETH"}</button>
-        : <button type="button" className={spot.primary} disabled={locked} onClick={() => void wallet.switchNetwork(domain)}>Switch to {network}</button>
+      : pending ? <button type="button" className={spot.primary} disabled>Confirmation pending</button>
+      : !onNetwork ? <button type="button" className={spot.primary} disabled={locked} onClick={() => {
+        setStatus(null);
+        void wallet.switchNetwork(domain);
+      }}>{wallet.switching ? "Switching network" : `Switch to ${network}`}</button>
+      : quote ? <button type="button" className={spot.primary} disabled={locked || !enough} onClick={() => void run("swap")}>
+        {wallet.awaitingWallet ? "Confirm in your wallet" : busy ? "Preparing transaction" : quote.approvalRequired ? `Approve ${input.symbol}` : side === "buy" ? "Swap to WETH" : "Swap WETH"}
+      </button>
       : <button type="submit" className={spot.primary} disabled={locked || atoms === BigInt(0)}>{busy ? "Getting quote" : "Get quote"}</button>}
     {pending ? <div className={spot.links}><button type="button" disabled={busy} onClick={() => void run("confirm")}>Check confirmation</button>
       <a href={`${explorer}/tx/${pending.hash}`} target="_blank" rel="noreferrer">Pending transaction</a></div> : null}
-    {status ? <p className={spot.status} role="status">{status}</p> : null}
+    {message ? <p className={spot.status} role="status">{message}</p> : null}
     {result && resultAssets ? <div className={spot.status}>
       {filled ? <p>Spent {formatUnits(filled.spent, resultAssets.input.decimals)} {resultAssets.input.symbol}, received {formatUnits(filled.received, resultAssets.output.decimals)} {resultAssets.output.symbol}. L2 execution gas {formatUnits(filled.gas, 18)} ETH</p> : null}
       <a href={`${explorer}/tx/${result.hash}`} target="_blank" rel="noreferrer">View receipt</a>
