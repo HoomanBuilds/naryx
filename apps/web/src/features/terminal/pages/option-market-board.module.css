@@ -1,4 +1,4 @@
-.board { display: grid; gap: 12px; min-width: 0; }
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .num { text-align: right; font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-faint); }
@@ -21,7 +21,7 @@
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .spacer { flex: 1 1 auto; }
-.segment { display: flex; gap: 2px; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 2px; background: var(--panel); }
+.segment { display: flex; flex-wrap: wrap; max-width: 100%; gap: 2px; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 2px; background: var(--panel); }
 .segment button {
   border: 0;
   border-radius: var(--radius-small);

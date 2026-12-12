@@ -143,10 +143,12 @@ function WalletButton() {
         <button
           type="button"
           className={styles.wrongNetwork}
+          aria-label={evm.switching ? "Switching network" : `Switch to ${EVM_CHAINS[evmTarget].name}`}
           disabled={evm.switching}
           onClick={() => void evm.switchNetwork(evmTarget)}
         >
-          {evm.switching ? "Switching" : `Switch to ${EVM_CHAINS[evmTarget].name}`}
+          <span className={styles.wrongNetworkFull}>{evm.switching ? "Switching" : `Switch to ${EVM_CHAINS[evmTarget].name}`}</span>
+          <span className={styles.wrongNetworkShort}>{evm.switching ? "Switching" : "Switch"}</span>
         </button>
       ) : null}
       <button
