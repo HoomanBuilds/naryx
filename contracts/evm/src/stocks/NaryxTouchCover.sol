@@ -15,8 +15,9 @@ import {StocksChain} from "./StocksChain.sol";
 
 /// @notice Covers that pay a fixed USDC amount if a symbol's relay price touches a level inside an hour-aligned
 /// window. Purchases need a quote signed by the configured quoter. The underwriter receives the premium and locks
-/// the full payout at purchase. A window resolves from relay hourly extremes over [startHour, endHour) once the
-/// resolution grace has passed; a window with no posts is void and refunds the premium.
+/// the full payout at purchase. A purchase reverts once relay posts inside the window already reach the level, so a
+/// cover is never sold on a touch that has happened. A window resolves from relay hourly extremes over
+/// [startHour, endHour) once the resolution grace has passed; a window with no posts is void and refunds the premium.
 contract NaryxTouchCover is Ownable2Step, EIP712, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -93,6 +94,7 @@ contract NaryxTouchCover is Ownable2Step, EIP712, ReentrancyGuard {
     error InvalidSigner(address signer);
     error InvalidWindow();
     error WindowEnded(uint256 endHour);
+    error AlreadyTouched(bytes32 windowId);
     error NoUnderwriter(bytes32 symbol);
     error UnknownWindow(bytes32 windowId);
     error AlreadyResolved(bytes32 windowId);
@@ -183,6 +185,9 @@ contract NaryxTouchCover is Ownable2Step, EIP712, ReentrancyGuard {
         if (address(underwriter) == address(0)) revert NoUnderwriter(quote.symbol);
 
         windowId = _ensureWindow(quote);
+        if (touchedSoFar(quote.symbol, quote.startHour, quote.endHour, quote.direction, quote.levelE8)) {
+            revert AlreadyTouched(windowId);
+        }
         coverId = nextCoverId++;
         _covers[coverId] = Cover({
             windowId: windowId,
@@ -242,6 +247,22 @@ contract NaryxTouchCover is Ownable2Step, EIP712, ReentrancyGuard {
         if (received != amount) revert SettlementMismatch(amount, received);
         if (amount > 0) usdc.safeTransfer(cover.owner, amount);
         emit CoverClaimed(coverId, cover.owner, outcome, amount);
+    }
+
+    /// @notice Whether relay posts already recorded inside the window reach the level. Covers every hour bucket a
+    /// post could have landed in by now, including the next one, since the relay accepts publish times up to its
+    /// future skew ahead.
+    function touchedSoFar(bytes32 symbol, uint256 startHour, uint256 endHour, Direction direction, uint256 levelE8)
+        public
+        view
+        returns (bool)
+    {
+        uint256 reachable = (block.timestamp + relay.MAX_FUTURE_SKEW_SECONDS()) / HOUR * HOUR + HOUR;
+        uint256 toHour = Math.min(endHour, reachable);
+        if (toHour <= startHour) return false;
+        (uint256 lowE8, uint256 highE8, uint256 posts) = relay.extremes(symbol, startHour, toHour);
+        if (posts == 0) return false;
+        return direction == Direction.Down ? lowE8 <= levelE8 : highE8 >= levelE8;
     }
 
     function underwriterFor(bytes32 symbol) public view returns (IUnderwriter) {

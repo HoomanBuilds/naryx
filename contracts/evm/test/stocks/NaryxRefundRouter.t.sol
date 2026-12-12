@@ -166,4 +166,17 @@ contract NaryxRefundRouterTest is StocksFixture {
         router.openRefunded(NVDA, LONG, margin, leverageBps, quote, signature, maxLoss);
         if (maxLoss >= cost) assertEq(before - usdc.balanceOf(alice), cost);
     }
+
+    function testOpenRefundedRejectsAWindowThatAlreadyTouchedTheLevel() public {
+        vm.warp(block.timestamp + 1);
+        _post(NVDA, 85e8);
+        vm.warp(block.timestamp + 1);
+        _post(NVDA, NVDA_PRICE);
+        NaryxTouchCover.Quote memory quote = _quote(alice, NVDA, DOWN, 86e8, 1000e6, 50e6, 1);
+        bytes memory signature = _sign(quote);
+        bytes32 windowId = cover.windowIdOf(NVDA, quote.startHour, quote.endHour, DOWN, 86e8);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(NaryxTouchCover.AlreadyTouched.selector, windowId));
+        router.openRefunded(NVDA, LONG, 1000e6, 50_000, quote, signature, type(uint256).max);
+    }
 }
