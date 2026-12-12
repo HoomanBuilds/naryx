@@ -24,7 +24,7 @@ import {
 } from "@naryx/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { encodeFunctionData, formatUnits, getAddress, hexToString, parseUnits, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, encodeFunctionData, formatUnits, getAddress, hexToString, parseUnits, type Abi, type Address, type Hex } from "viem";
 import { usePublicClient } from "wagmi";
 import { useTerminal } from "../shell/terminal-context";
 import pageStyles from "./pages.module.css";
@@ -45,12 +45,13 @@ function deploymentFromEnv(): StockDeployment | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Record<string, unknown>;
-    const keys = ["usdc", "relay", "issuer", "perp", "cover", "router"] as const;
-    if (keys.some((key) => typeof value[key] !== "string" || !ADDRESS.test(value[key] as string))) return null;
-    if (value.chainId !== EVM_CHAINS.stocks.id || !Array.isArray(value.tickers)) return null;
-    const tickers = value.tickers.filter((ticker): ticker is string => typeof ticker === "string" && /^[A-Z0-9]{1,31}$/.test(ticker));
+    const fields = { usdc: "usdc", relay: "priceRelay", issuer: "stockIssuer", perp: "isolatedPerp", cover: "touchCover", router: "refundRouter" } as const;
+    const keys = Object.keys(fields) as (keyof typeof fields)[];
+    if (keys.some((key) => typeof value[fields[key]] !== "string" || !ADDRESS.test(value[fields[key]] as string))) return null;
+    if (value.chainId !== EVM_CHAINS.stocks.id || typeof value.tokens !== "object" || value.tokens === null) return null;
+    const tickers = Object.keys(value.tokens).filter((ticker) => /^[A-Z0-9]{1,31}$/.test(ticker)).sort();
     if (tickers.length === 0) return null;
-    const addresses = Object.fromEntries(keys.map((key) => [key, getAddress(value[key] as string)])) as Record<(typeof keys)[number], Address>;
+    const addresses = Object.fromEntries(keys.map((key) => [key, getAddress(value[fields[key]] as string)])) as Record<keyof typeof fields, Address>;
     const registry = typeof value.vaultRegistry === "string" && ADDRESS.test(value.vaultRegistry) ? getAddress(value.vaultRegistry) : undefined;
     return { chainId: EVM_CHAINS.stocks.id, tickers, ...addresses, ...(registry ? { vaultRegistry: registry } : {}) };
   } catch {
@@ -60,7 +61,7 @@ function deploymentFromEnv(): StockDeployment | null {
 
 const DEPLOYMENT = deploymentFromEnv();
 
-const usd = (atoms: bigint) => `$${Number(formatUnits(atoms, 6)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const usd = (atoms: bigint) => atoms > ZERO && atoms < BigInt(10_000) ? "<$0.01" : `$${Number(formatUnits(atoms, 6)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const price = (e8: bigint) => Number(formatUnits(e8, 8)).toLocaleString(undefined, { maximumFractionDigits: 4 });
 
 type CoverQuoteResponse = {
@@ -76,6 +77,17 @@ function onchainQuote(response: CoverQuoteResponse) {
 }
 
 /** The closest level to liquidation that the contract will accept as covering it. */
+function explain(cause: unknown, label: string): string {
+  if (cause instanceof BaseError) {
+    const revert = cause.walk((error) => error instanceof ContractFunctionRevertedError);
+    if (revert instanceof ContractFunctionRevertedError) {
+      return revert.data?.errorName ? `${label} was refused by the contract (${revert.data.errorName}).` : `${label} was refused by the contract.`;
+    }
+    return cause.shortMessage;
+  }
+  return cause instanceof Error ? cause.message.split("\n")[0]! : `${label} failed.`;
+}
+
 function provenLevel(position: CoverPosition, liquidationE8: bigint): bigint | null {
   const step = position.direction === "up" ? BigInt(1) : -BigInt(1);
   for (let offset = ZERO; offset < BigInt(64); offset += BigInt(1)) {
@@ -124,7 +136,7 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
         read<readonly [bigint, bigint]>(deployment.relay, STOCK_RELAY_ABI, "peek", [symbol]),
         read<bigint>(deployment.usdc, TEST_USDC_ABI, "balanceOf", [account]),
         read<Address>(deployment.issuer, STOCK_ISSUER_ABI, "tokenOf", [symbol]),
-        read<{ config: { maxLeverageBps: number; maintenanceBps: number; takerFeeBps: number; paused: boolean }; listed: boolean }>(
+        read<{ config: { maxLeverageBps: number; maintenanceBps: number; takerFeeBps: number; maxPriceAgeSeconds: number; paused: boolean }; listed: boolean }>(
           deployment.perp, STOCK_PERP_ABI, "getMarket", [symbol]),
         read<bigint>(deployment.issuer, STOCK_ISSUER_ABI, "currentSpreadBps", [symbol]),
         client.getBlock(),
@@ -184,7 +196,7 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
     try {
       setMessage(await action());
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message.split("\n")[0]! : `${label} failed.`);
+      setMessage(explain(cause, label));
     } finally {
       setBusy(null);
       await queryClient.invalidateQueries({ queryKey: ["stock-desk", deployment.chainId, account] });
@@ -201,6 +213,8 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
 
   const data = state.data;
   const age = data && data.publishTime > ZERO ? Number(data.now - data.publishTime) : null;
+  const fresh = data !== undefined && age !== null && age <= data.market.config.maxPriceAgeSeconds;
+  const halted = busy !== null || !fresh || (data?.market.config.paused ?? true);
 
   return <>
     <div className={styles.catalogueTools}>
@@ -223,8 +237,11 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
       <div><dt>Test USDC</dt><dd>{usd(data.usdcBalance)}</dd></div>
       <div><dt>{ticker}t held</dt><dd>{Number(formatUnits(data.tokenBalance, 18)).toLocaleString(undefined, { maximumFractionDigits: 6 })}</dd></div>
     </dl> : state.error ? <p className={styles.notice}>Could not read the stock contracts on {EVM_CHAINS.stocks.name}.</p> : <p className={styles.notice}>Reading the stock contracts</p>}
+    {data && !fresh ? <p className={styles.notice} role="alert">Trading in {ticker} is paused until the relay posts a fresh price
+      ({age === null ? "no price yet" : `last price ${age}s old, limit ${data.market.config.maxPriceAgeSeconds}s`}).</p> : null}
+    {data?.market.config.paused ? <p className={styles.notice} role="alert">The {ticker} perpetual market is paused.</p> : null}
     {data ? <div className={styles.marketContext}>
-      <SpotTicket key={`spot:${ticker}`} ticker={ticker} busy={busy !== null} onTrade={(side, amount) => void run("Spot trade", async () => {
+      <SpotTicket key={`spot:${ticker}`} ticker={ticker} usdc={data.usdcBalance} tokens={data.tokenBalance} busy={halted} onTrade={(side, amount) => void run("Spot trade", async () => {
         if (!client) throw new Error("Chain reads are unavailable.");
         if (side === "buy") {
           const [out] = await client.readContract({ address: deployment.issuer, abi: STOCK_ISSUER_ABI, functionName: "quoteBuy", args: [symbol, amount] });
@@ -237,8 +254,8 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
         await send("Selling", deployment.issuer, STOCK_ISSUER_ABI, "sell", [symbol, amount, out * (BPS - SLIPPAGE_BPS) / BPS, account]);
         return `Sold for about ${usd(out)}.`;
       })} />
-      <PerpTicket key={`perp:${ticker}`} ticker={ticker} markE8={data.markE8} maintenanceBps={data.market.config.maintenanceBps}
-        maxLeverageBps={data.market.config.maxLeverageBps} busy={busy !== null}
+      <PerpTicket key={`perp:${ticker}`} ticker={ticker} usdc={data.usdcBalance} markE8={data.markE8} maintenanceBps={data.market.config.maintenanceBps}
+        maxLeverageBps={data.market.config.maxLeverageBps} busy={halted}
         onOpen={(side, margin, leverageBps, refund, horizon) => void run("Open position", async () => {
           if (!client) throw new Error("Chain reads are unavailable.");
           const fee = await client.readContract({ address: deployment.perp, abi: STOCK_PERP_ABI, functionName: "openFee", args: [symbol, margin, leverageBps] });
@@ -326,8 +343,8 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
         </tr>;
       })}</tbody>
     </table></div> : null}
-    {data && deployment.vaultRegistry ? <EarnPanel key={`earn:${ticker}`} registry={deployment.vaultRegistry} account={account} ticker={ticker}
-      token={data.token} busy={busy !== null} run={run} send={send} ensureAllowance={ensureAllowance} /> : null}
+    {data && deployment.vaultRegistry ? <EarnPanel key={`earn:${ticker}`} registry={deployment.vaultRegistry} account={account} ticker={ticker} held={data.tokenBalance}
+      token={data.token} busy={halted} run={run} send={send} ensureAllowance={ensureAllowance} /> : null}
     <p className={styles.caption}>Test stocks are fully backed by the issuer&apos;s USDC reserve at the relay mark. Isolated perps settle against a liquidity
       pool; refund cover pays back the margin if the price touches a level the contract proves every liquidation must cross first. Testnet only;
       not available to US persons.</p>
@@ -336,8 +353,8 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
 
 type Send = (label: string, to: Address, abi: Abi, functionName: string, args: readonly unknown[]) => Promise<void>;
 
-function EarnPanel({ registry, account, ticker, token, busy, run, send, ensureAllowance }: {
-  registry: Address; account: Address; ticker: string; token: Address; busy: boolean;
+function EarnPanel({ registry, account, ticker, held, token, busy, run, send, ensureAllowance }: {
+  registry: Address; account: Address; ticker: string; held: bigint; token: Address; busy: boolean;
   run: (label: string, action: () => Promise<string>) => Promise<void>; send: Send;
   ensureAllowance: (token: Address, spender: Address, amount: bigint) => Promise<void>;
 }) {
@@ -371,6 +388,7 @@ function EarnPanel({ registry, account, ticker, token, busy, run, send, ensureAl
   });
   const data = vault.data;
   if (vault.isLoading) return <p className={styles.notice}>Reading the {ticker} earn vault</p>;
+  if (vault.error) return <p className={styles.notice}>The {ticker} earn vault cannot be valued right now; it needs a fresh relay price.</p>;
   if (!data) return <p className={styles.notice}>No earn vault is listed for {ticker}.</p>;
   const free = data.shares - data.pledged;
   const sharesFromPercent = (text: string) => /^(?:100|[1-9]?\d)(?:\.\d{1,2})?$/.test(text) ? free * BigInt(Math.round(Number(text) * 100)) / BPS : ZERO;
@@ -390,7 +408,8 @@ function EarnPanel({ registry, account, ticker, token, busy, run, send, ensureAl
     </dl>
     <div className={styles.catalogueTools}>
       <label className={styles.field}>Deposit ({ticker}t) <input value={deposit} inputMode="decimal" maxLength={30} onChange={(event) => setDeposit(event.target.value)} /></label>
-      <div className={styles.actionRow}><button type="button" disabled={busy || depositAtoms === ZERO} onClick={() => void run("Deposit", async () => {
+      {depositAtoms > held ? <p className={styles.caption}>You hold {formatUnits(held, 18)} {ticker}t.</p> : null}
+      <div className={styles.actionRow}><button type="button" disabled={busy || depositAtoms === ZERO || depositAtoms > held} onClick={() => void run("Deposit", async () => {
         await ensureAllowance(token, data.address, depositAtoms);
         await send("Depositing", data.address, STOCK_VAULT_ABI, "deposit", [depositAtoms, BigInt(1)]);
         return `Deposited ${deposit} ${ticker}t into the earn vault.`;
@@ -437,7 +456,7 @@ function EarnPanel({ registry, account, ticker, token, busy, run, send, ensureAl
   </div>;
 }
 
-function SpotTicket({ ticker, busy, onTrade }: { ticker: string; busy: boolean; onTrade: (side: "buy" | "sell", amount: bigint) => void }) {
+function SpotTicket({ ticker, usdc, tokens, busy, onTrade }: { ticker: string; usdc: bigint; tokens: bigint; busy: boolean; onTrade: (side: "buy" | "sell", amount: bigint) => void }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("100");
   const valid = side === "buy" ? AMOUNT.test(amount) : TOKEN_AMOUNT.test(amount);
@@ -450,12 +469,13 @@ function SpotTicket({ ticker, busy, onTrade }: { ticker: string; busy: boolean; 
     </div>
     <label className={styles.field}>{side === "buy" ? "Spend (USDC)" : `Sell (${ticker}t)`}
       <input value={amount} inputMode="decimal" maxLength={30} onChange={(event) => setAmount(event.target.value)} /></label>
-    <div className={styles.actionRow}><button type="button" disabled={busy || atoms === ZERO} onClick={() => onTrade(side, atoms)}>{side === "buy" ? "Buy" : "Sell"} {ticker}t</button></div>
+    {atoms > (side === "buy" ? usdc : tokens) ? <p className={styles.caption}>Exceeds your balance of {side === "buy" ? usd(usdc) : `${formatUnits(tokens, 18)} ${ticker}t`}.</p> : null}
+    <div className={styles.actionRow}><button type="button" disabled={busy || atoms === ZERO || atoms > (side === "buy" ? usdc : tokens)} onClick={() => onTrade(side, atoms)}>{side === "buy" ? "Buy" : "Sell"} {ticker}t</button></div>
   </div>;
 }
 
-function PerpTicket({ ticker, markE8, maintenanceBps, maxLeverageBps, busy, onOpen }: {
-  ticker: string; markE8: bigint; maintenanceBps: number; maxLeverageBps: number; busy: boolean;
+function PerpTicket({ ticker, usdc, markE8, maintenanceBps, maxLeverageBps, busy, onOpen }: {
+  ticker: string; usdc: bigint; markE8: bigint; maintenanceBps: number; maxLeverageBps: number; busy: boolean;
   onOpen: (side: "long" | "short", margin: bigint, leverageBps: bigint, refund: boolean, horizon: number) => void;
 }) {
   const [side, setSide] = useState<"long" | "short">("long");
@@ -482,7 +502,8 @@ function PerpTicket({ ticker, markE8, maintenanceBps, maxLeverageBps, busy, onOp
       {HORIZONS.map(([label, seconds]) => <button key={label} type="button" aria-pressed={horizon === seconds} onClick={() => setHorizon(seconds)}>{label}</button>)}
     </div> : null}
     <p className={styles.caption}>Notional {valid ? usd(notional) : "-"}. Estimated liquidation {liquidation !== null && liquidation > ZERO ? price(liquidation) : "-"}.</p>
-    <div className={styles.actionRow}><button type="button" disabled={busy || !valid} onClick={() => onOpen(side, marginAtoms, leverageBps, refund, horizon)}>
+    {marginAtoms > usdc ? <p className={styles.caption}>Margin exceeds your balance of {usd(usdc)}.</p> : null}
+    <div className={styles.actionRow}><button type="button" disabled={busy || !valid || marginAtoms > usdc} onClick={() => onOpen(side, marginAtoms, leverageBps, refund, horizon)}>
       {refund ? "Open with refund cover" : `Open ${side}`}</button></div>
   </div>;
 }
