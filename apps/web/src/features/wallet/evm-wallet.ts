@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, useSendTransaction, useSignTypedData, useSwitchChain } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
 import type { Connector } from "wagmi";
-import { EVM_CHAINS, type EvmDomain } from "./evm-config";
+import { EVM_CHAINS, type WalletDomain } from "./evm-config";
 import { Attribution } from "ox/erc8021";
 
 const SECP256K1_ORDER = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
@@ -45,19 +45,19 @@ export type EvmWalletSession = {
   connect(connector: Connector): Promise<boolean>;
   disconnect(): Promise<void>;
   /** Base and Arbitrum need their own testnet; Hyperliquid accepts the account on any chain. */
-  onChain(domain: EvmDomain): boolean;
-  switchNetwork(domain: EvmDomain): Promise<void>;
-  signTypedData(domain: EvmDomain, typedData: unknown): Promise<string>;
+  onChain(domain: WalletDomain): boolean;
+  switchNetwork(domain: WalletDomain): Promise<void>;
+  signTypedData(domain: WalletDomain, typedData: unknown): Promise<string>;
   /**
    * Signs typed data that binds no chain id, such as a Hyperliquid testnet package authorization,
    * from whatever network the wallet is on.
    */
   signChainlessTypedData(typedData: unknown): Promise<string>;
   /** `value` is decimal wei; only a reviewed call (such as a venue execution fee) carries a nonzero value. */
-  sendTransaction(domain: EvmDomain, transaction: EvmWalletTransaction): Promise<string>;
+  sendTransaction(domain: WalletDomain, transaction: EvmWalletTransaction): Promise<string>;
   /** Waits for the transaction's receipt on the domain's testnet; true when it succeeded. */
-  waitForReceipt(domain: EvmDomain, hash: string): Promise<boolean>;
-  waitForReceiptIdentity(domain: EvmDomain, hash: string): Promise<{ success: boolean; transactionHash: string }>;
+  waitForReceipt(domain: WalletDomain, hash: string): Promise<boolean>;
+  waitForReceiptIdentity(domain: WalletDomain, hash: string): Promise<{ success: boolean; transactionHash: string }>;
 };
 
 /** A ceiling on any wallet-sent value: testnet execution fees are far below 0.1 ETH. */
@@ -144,9 +144,9 @@ export function useEvmWallet(): EvmWalletSession {
     await disconnectMutation.mutateAsync().catch(() => undefined);
   }, [disconnectMutation]);
 
-  const onChain = useCallback((domain: EvmDomain) => chainId === EVM_CHAINS[domain].id, [chainId]);
+  const onChain = useCallback((domain: WalletDomain) => chainId === EVM_CHAINS[domain].id, [chainId]);
 
-  const switchNetwork = useCallback(async (domain: EvmDomain) => {
+  const switchNetwork = useCallback(async (domain: WalletDomain) => {
     setError(null);
     try {
       await switchMutation.mutateAsync({ chainId: EVM_CHAINS[domain].id });
@@ -155,7 +155,7 @@ export function useEvmWallet(): EvmWalletSession {
     }
   }, [switchMutation]);
 
-  const requireReady = useCallback((domain: EvmDomain) => {
+  const requireReady = useCallback((domain: WalletDomain) => {
     if (!account) throw new Error("Connect your EVM wallet before continuing.");
     if (chainId !== EVM_CHAINS[domain].id) throw new Error(`Switch to ${EVM_CHAINS[domain].name} before continuing.`);
     return account;
@@ -182,7 +182,7 @@ export function useEvmWallet(): EvmWalletSession {
     }
   }, [typedDataMutation]);
 
-  const signTypedData = useCallback(async (domain: EvmDomain, typedData: unknown) => {
+  const signTypedData = useCallback(async (domain: WalletDomain, typedData: unknown) => {
     requireReady(domain);
     return signWith(typedData);
   }, [requireReady, signWith]);
@@ -194,7 +194,7 @@ export function useEvmWallet(): EvmWalletSession {
     return signWith(typedData);
   }, [account, signWith]);
 
-  const sendTransaction = useCallback(async (domain: EvmDomain, transaction: EvmWalletTransaction) => {
+  const sendTransaction = useCallback(async (domain: WalletDomain, transaction: EvmWalletTransaction) => {
     requireReady(domain);
     if (!/^0x[0-9a-f]{40}$/i.test(transaction.to) || !/^0x(?:[0-9a-f]{2})+$/i.test(transaction.data) ||
         !/^(0|[1-9][0-9]{0,30})$/.test(transaction.value) || BigInt(transaction.value) > MAX_TRANSACTION_VALUE_WEI
@@ -217,7 +217,7 @@ export function useEvmWallet(): EvmWalletSession {
     }
   }, [requireReady, transactionMutation]);
 
-  const waitForReceiptIdentity = useCallback(async (domain: EvmDomain, hash: string) => {
+  const waitForReceiptIdentity = useCallback(async (domain: WalletDomain, hash: string) => {
     if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error("Transaction hash is invalid.");
     try {
       const receipt = await waitForTransactionReceipt(config, {
@@ -230,7 +230,7 @@ export function useEvmWallet(): EvmWalletSession {
       throw new Error(`The transaction has not confirmed on ${EVM_CHAINS[domain].name} yet. Check it in your wallet, then retry.`);
     }
   }, [config]);
-  const waitForReceipt = useCallback(async (domain: EvmDomain, hash: string) =>
+  const waitForReceipt = useCallback(async (domain: WalletDomain, hash: string) =>
     (await waitForReceiptIdentity(domain, hash)).success, [waitForReceiptIdentity]);
 
   return {
