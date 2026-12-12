@@ -13,10 +13,10 @@ import {
   type WorkspacePerpStats,
 } from "@naryx/sdk";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useMarketWorkspace } from "./use-market-workspace";
-import pageStyles from "./pages.module.css";
 import styles from "./market-workspace.module.css";
+import board from "./all-markets-board.module.css";
 
 type ClassFilter = "all" | UniverseClass;
 type VenueFilter = "any" | "perp" | "base" | "xstocks" | "options" | "rates";
@@ -36,7 +36,7 @@ const SORTS: readonly (readonly [SortKey, string])[] = [
   ["funding", "Funding APR"], ["leverage", "Max leverage"], ["name", "Ticker"],
 ];
 const PAGE = 60;
-const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", notation: "compact", maximumFractionDigits: 2 });
 
 function price(value: number | null): string {
   if (value === null) return "-";
@@ -48,12 +48,20 @@ function percent(bps: number | null): string {
   return bps === null ? "-" : `${bps > 0 ? "+" : ""}${(bps / 100).toFixed(2)}%`;
 }
 
-function sessionPill(row: MarketUniverseRow): { label: string; className: string } | null {
+function sessionTone(row: MarketUniverseRow): "open" | "extended" | "closed" | null {
   if (!row.session) return null;
   const state = row.session.state;
-  if (state === "regular" || state === "open" || state === "always-open") return { label: row.session.label, className: pageStyles.pillOk };
-  if (state === "pre-market" || state === "after-hours" || state === "overnight") return { label: row.session.label, className: pageStyles.pillWarn };
-  return { label: row.session.label, className: pageStyles.pillBad };
+  if (state === "regular" || state === "open" || state === "always-open") return "open";
+  if (state === "pre-market" || state === "after-hours" || state === "overnight") return "extended";
+  return "closed";
+}
+
+function tint(color: string | null | undefined): CSSProperties {
+  return { "--tint": color && /^#[0-9a-f]{6}$/i.test(color) ? color : "#8a919e" } as CSSProperties;
+}
+
+function perpHref(row: MarketUniverseRow): string {
+  return row.perp ? `/markets?view=perps&symbol=${encodeURIComponent(row.perp)}` : `/markets?view=equities&symbol=${encodeURIComponent(row.ticker)}`;
 }
 
 function venueMatch(row: MarketUniverseRow, venue: VenueFilter): boolean {
@@ -78,7 +86,7 @@ function compare(sort: SortKey): (a: MarketUniverseRow, b: MarketUniverseRow) =>
 }
 
 function VenueLinks({ row }: { row: MarketUniverseRow }) {
-  return <span className={styles.venueLinks}>
+  return <span className={board.venues}>
     {row.perp ? <Link href={`/markets?view=perps&symbol=${encodeURIComponent(row.perp)}`} title={`Phoenix perpetual ${row.perp}`}>Perp</Link> : null}
     {row.baseStock ? <Link href={`/markets?view=equities&issuer=Base&symbol=${encodeURIComponent(row.baseStock)}`} title={`Base B20 ${row.baseStock}`}>Base</Link> : null}
     {row.xstock ? <Link href={`/markets?view=equities&issuer=xStocks&symbol=${encodeURIComponent(row.xstock)}`} title={`xStocks ${row.xstock}`}>xStocks</Link> : null}
@@ -125,62 +133,81 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
     ["Derive options", options], ["Boros rates", rates],
   ] as const;
   const failed = sources.filter(([, source]) => source.error).map(([label]) => label);
+  const colors = useMemo(() => new Map((perps.data?.entries ?? []).map((perp) => [perp.symbol, perp.displayColor])), [perps.data]);
+  const movers = useMemo(() => universe
+    .filter((row) => row.perp !== null && row.changeBps !== null && (row.dayVolumeUsd ?? 0) >= 250_000)
+    .sort((a, b) => Math.abs(b.changeBps!) - Math.abs(a.changeBps!))
+    .slice(0, 6), [universe]);
   const loading = sources.some(([, source]) => source.loading);
 
-  return <section className={styles.panel} aria-labelledby="all-markets-title">
-    <div className={styles.panelHead}>
-      <h2 id="all-markets-title">All markets</h2>
-      <span>Stocks, ETFs, crypto, FX, commodities and indexes across perpetuals, tokenized stocks, options and rates</span>
-    </div>
-    <dl className={styles.stats}>
-      <div><dt>Instruments</dt><dd>{universe.length.toLocaleString()}</dd></div>
-      <div><dt>Venue listings</dt><dd>{listings.toLocaleString()}</dd></div>
-      <div><dt>Perp 24h volume</dt><dd>{volume ? usd.format(volume) : "-"}</dd></div>
-      <div><dt>Perp open interest</dt><dd>{interest ? usd.format(interest) : "-"}</dd></div>
-    </dl>
-    <div className={styles.segments} role="group" aria-label="Asset class">
+  return <section className={board.board} aria-labelledby="all-markets-title">
+    <header className={board.head}>
+      <div>
+        <h2 id="all-markets-title">Every market, one board</h2>
+        <p>Stocks, ETFs, crypto, FX, commodities and indexes, with every venue that lists them.</p>
+      </div>
+      <dl className={board.stats}>
+        <div><dt>Instruments</dt><dd>{universe.length ? universe.length.toLocaleString() : "-"}</dd></div>
+        <div><dt>Venue listings</dt><dd>{listings ? listings.toLocaleString() : "-"}</dd></div>
+        <div><dt>Perp volume, 24h</dt><dd>{volume ? usd.format(volume) : "-"}</dd></div>
+        <div><dt>Open interest</dt><dd>{interest ? usd.format(interest) : "-"}</dd></div>
+      </dl>
+    </header>
+    {movers.length ? <section className={board.movers} aria-label="Biggest moves today">
+      {movers.map((row) => <Link key={row.ticker} href={perpHref(row)} className={board.mover} style={tint(row.perp ? colors.get(row.perp) : null)}>
+        <span className={board.moverTop}>
+          <InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={28} />
+          <span><strong>{row.ticker}</strong><small>{row.name}</small></span>
+        </span>
+        <span className={board.moverPrice}>{price(row.price)}</span>
+        <span className={row.changeBps! >= 0 ? styles.up : styles.down}>{percent(row.changeBps)} today</span>
+      </Link>)}
+    </section> : null}
+    <div className={board.controls}>
+    <div className={board.classes} role="group" aria-label="Asset class">
       {CLASSES.map(([id, label]) => <button key={id} type="button" aria-pressed={assetClass === id}
-        onClick={() => { setAssetClass(id); setLimit(PAGE); }}>{label} <span className={styles.count}>{(counts.get(id) ?? 0).toLocaleString()}</span></button>)}
+        onClick={() => { setAssetClass(id); setLimit(PAGE); }}>{label} <span>{(counts.get(id) ?? 0).toLocaleString()}</span></button>)}
     </div>
-    <div className={styles.catalogueTools}>
-      <label className={styles.field}>Find <input value={query} maxLength={40} placeholder="NVDA, gold, EURUSD, bitcoin"
+    <div className={board.tools}>
+      <label className={board.search}><span className={board.srOnly}>Find</span><input value={query} maxLength={40} placeholder="NVDA, gold, EURUSD, bitcoin"
         onChange={(event) => { setQuery(event.target.value); setLimit(PAGE); }} /></label>
-      <label className={styles.field}>Tradable on <select value={venue} onChange={(event) => { setVenue(event.target.value as VenueFilter); setLimit(PAGE); }}>
+      <label className={board.select}><span>Venue</span><select value={venue} onChange={(event) => { setVenue(event.target.value as VenueFilter); setLimit(PAGE); }}>
         {VENUES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <label className={styles.field}>Sort by <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+      <label className={board.select}><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
         {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
     </div>
-    {loading && universe.length === 0 ? <p className={styles.notice}>Reading every market catalogue</p> : null}
-    {failed.length ? <p className={styles.notice}>Unavailable right now: {failed.join(", ")}. Rows from other venues are still shown.</p> : null}
-    {visible.length ? <div className={pageStyles.scroll}><table className={pageStyles.table}>
+    </div>
+    {loading && universe.length === 0 ? <p className={board.notice}>Reading every market catalogue</p> : null}
+    {failed.length ? <p className={board.notice}>Unavailable right now: {failed.join(", ")}. Rows from other venues are still shown.</p> : null}
+    {visible.length ? <div className={board.tableWrap}><table className={board.table}>
       <thead><tr>
-        <th>Instrument</th><th>Class</th><th>Session</th><th className={pageStyles.num}>Price</th><th className={pageStyles.num}>24h</th>
-        <th className={pageStyles.num}>24h volume</th><th className={pageStyles.num}>Open interest</th><th className={pageStyles.num}>Funding APR</th>
-        <th className={pageStyles.num}>Max leverage</th><th>Trade on</th>
+        <th>Instrument</th><th>Class</th><th>Session</th><th className={board.num}>Price</th><th className={board.num}>24h</th>
+        <th className={board.num}>24h volume</th><th className={board.num}>Open interest</th><th className={board.num}>Funding APR</th>
+        <th className={board.num}>Max leverage</th><th>Trade on</th>
       </tr></thead>
       <tbody>{visible.slice(0, limit).map((row) => {
-        const pill = sessionPill(row);
+        const tone = sessionTone(row);
         return <tr key={row.ticker}>
-          <td><span className={styles.instrument}><InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={22} />
-            <span><strong>{row.ticker}</strong><span className={pageStyles.cellDetail}>{row.name}</span></span></span></td>
-          <td>{CLASS_LABEL[row.assetClass]}</td>
-          <td>{pill ? <span className={pill.className}>{pill.label}</span> : <span className={pageStyles.dim}>-</span>}</td>
-          <td className={pageStyles.num}>{price(row.price)}</td>
-          <td className={`${pageStyles.num} ${row.changeBps === null ? "" : row.changeBps >= 0 ? styles.up : styles.down}`}>{percent(row.changeBps)}</td>
-          <td className={pageStyles.num}>{row.dayVolumeUsd === null ? "-" : usd.format(row.dayVolumeUsd)}</td>
-          <td className={pageStyles.num}>{row.openInterestUsd === null ? "-" : usd.format(row.openInterestUsd)}</td>
-          <td className={pageStyles.num}>{row.fundingAprPercent === null ? "-" : `${row.fundingAprPercent.toFixed(2)}%`}</td>
-          <td className={pageStyles.num}>{row.maxLeverage === null ? "-" : `${row.maxLeverage}x`}</td>
+          <td><Link href={perpHref(row)} className={board.instrument}><InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={28} />
+            <span><strong>{row.ticker}</strong><small>{row.name}</small></span></Link></td>
+          <td className={board.dim}>{CLASS_LABEL[row.assetClass]}</td>
+          <td>{tone && row.session ? <span className={board.session} data-tone={tone}>{row.session.label}</span> : <span className={board.dim}>-</span>}</td>
+          <td className={board.num}>{price(row.price)}</td>
+          <td className={`${board.num} ${row.changeBps === null ? "" : row.changeBps >= 0 ? styles.up : styles.down}`}>{percent(row.changeBps)}</td>
+          <td className={board.num}>{row.dayVolumeUsd === null ? "-" : usd.format(row.dayVolumeUsd)}</td>
+          <td className={board.num}>{row.openInterestUsd === null ? "-" : usd.format(row.openInterestUsd)}</td>
+          <td className={board.num}>{row.fundingAprPercent === null ? "-" : `${row.fundingAprPercent.toFixed(2)}%`}</td>
+          <td className={board.num}>{row.maxLeverage === null ? "-" : `${row.maxLeverage}x`}</td>
           <td><VenueLinks row={row} /></td>
         </tr>;
       })}</tbody>
-    </table></div> : !loading ? <p className={styles.notice}>No instruments match these filters.</p> : null}
-    {visible.length > limit ? <div className={styles.actionRow}>
+    </table></div> : !loading ? <p className={board.notice}>No instruments match these filters.</p> : null}
+    {visible.length > limit ? <div className={board.more}>
       <button type="button" onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, visible.length - limit)} more of {(visible.length - limit).toLocaleString()}</button>
     </div> : null}
-    <p className={styles.caption}>Prices, 24h change, volume, open interest and funding come from Phoenix perpetuals, falling back to Derive spot for option-only
+    <p className={board.caption}>Prices, 24h change, volume, open interest and funding come from Phoenix perpetuals, falling back to Derive spot for option-only
       underlyings. Sessions follow each venue&apos;s published calendar. Reference data only; tokenized stocks are not offered to US persons.</p>
   </section>;
 }
