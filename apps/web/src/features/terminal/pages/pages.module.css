@@ -3,7 +3,7 @@
 .page {
   display: flex;
   width: 100%;
-  max-width: 1440px;
+  max-width: none;
   flex-direction: column;
   gap: 16px;
   margin: 0 auto;
