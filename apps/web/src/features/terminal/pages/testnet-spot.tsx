@@ -1,7 +1,7 @@
 "use client";
 
 import { ARBITRUM_SEPOLIA_SPOT_V1, BASE_SEPOLIA_SPOT_V1, BASE_SPOT_FACTORY_ABI, BASE_SPOT_QUOTER_ABI, BASE_SPOT_ROUTER_ABI,
-  testnetSpotAssets, testnetSpotTransaction, type BaseSpotSide, type TestnetSpotMarket } from "@naryx/sdk";
+  testnetSpotAssets, testnetSpotTransaction, type BaseSpotSide, type TestnetSpotMarket, type WorkspacePerpContext } from "@naryx/sdk";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -11,7 +11,11 @@ import { getConnection, getPublicClient } from "wagmi/actions";
 import { EVM_CHAINS, type EvmDomain } from "@/features/wallet/evm-config";
 import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
-import styles from "./market-workspace.module.css";
+import { AssetIcon } from "@/features/brand/chain-icons";
+import { MarketChart } from "./market-chart";
+import { useTerminal } from "../shell/terminal-context";
+import { useMarketWorkspace } from "./use-market-workspace";
+import spot from "./testnet-spot.module.css";
 
 const MARKETS = { base: BASE_SEPOLIA_SPOT_V1, arbitrum: ARBITRUM_SEPOLIA_SPOT_V1 };
 const NETWORKS = { base: "Base Sepolia", arbitrum: "Arbitrum Sepolia" };
@@ -43,6 +47,7 @@ function readAccount(client: SpotReadClient, market: TestnetSpotMarket, owner: A
   return Promise.all([balance(market.base.address), balance(market.quote.address)]);
 }
 
+type Draft = { side: BaseSpotSide; size: string; slippage: string };
 type Quote = { side: BaseSpotSide; amountIn: bigint; expectedOut: bigint; minOut: bigint; deadline: bigint };
 type Submission = { hash: Hex; purpose: "approval" | "swap"; quote: Quote };
 type Fill = { spent: bigint; received: bigint; gas: bigint };
@@ -65,27 +70,61 @@ function observedSwap(receipt: Awaited<ReturnType<SpotReadClient["getTransaction
 
 export function TestnetSpot() {
   const owner = useEvmWallet().account;
-  const modal = useWalletModal();
   const config = useConfig();
+  const { publicApiBaseUrl } = useTerminal();
   const [domain, setDomain] = useState<EvmDomain>("base");
+  const [draft, setDraft] = useState<Draft>({ side: "buy", size: "25", slippage: "50" });
   const client = readClient(config, domain);
-  return <section id="spot" className={styles.panel} aria-labelledby="spot-title">
-    <div className={styles.panelHead}><h2 id="spot-title">Spot trading</h2><span>WETH / {MARKETS[domain].quote.symbol} / {NETWORKS[domain]}</span></div>
-    {!owner ? <div className={`${styles.actionRow} ${styles.predictControls}`}><button type="button" onClick={() => modal.open("evm")}>Connect EVM wallet</button></div>
-      : <SpotTicket key={`${owner}:${domain}`} client={client} owner={owner} domain={domain} setDomain={setDomain} />}
+  const market = MARKETS[domain];
+  const reference = useMarketWorkspace<WorkspacePerpContext>(publicApiBaseUrl, "/v1/workspace/perps/ETH", 30_000);
+  const feed = reference.data?.candles;
+  const candles = feed?.entries ?? [];
+  const last = candles.at(-1);
+  const first = last && candles.find((bar) => bar.startsAtMs === last.closesAtMs - 86_400_000);
+  const open = Number(first?.open);
+  const close = Number(last?.close);
+  const change = open > 0 && Number.isFinite(close) ? (close / open - 1) * 100 : null;
+  return <section id="spot" className={spot.grid} aria-labelledby="spot-title">
+    <header className={spot.bar}>
+      <div className={spot.pair}>
+        <AssetIcon symbol="ETH" size={28} />
+        <div><h2 id="spot-title">WETH / {market.quote.symbol}</h2><span>Testnet spot</span></div>
+      </div>
+      <div className={spot.price}><strong>{Number.isFinite(close) ? close.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "-"}</strong>
+        {change === null ? null : <span className={change >= 0 ? spot.up : spot.down} title="24-hour ETH reference change">{change >= 0 ? "+" : ""}{change.toFixed(2)}%</span>}</div>
+      <dl className={spot.facts}>
+        <div><dt>Reference</dt><dd>ETH perpetual close</dd></div>
+        <div><dt>Pool fee</dt><dd>{market.fee / 10_000}%</dd></div>
+        <div><dt>Network</dt><dd>{NETWORKS[domain]}</dd></div>
+        <div><dt>Pool</dt><dd><a href={`${EXPLORERS[domain]}/address/${market.pool.address}`} target="_blank" rel="noreferrer">{market.pool.address.slice(0, 6)}...{market.pool.address.slice(-4)}</a></dd></div>
+      </dl>
+    </header>
+    <section className={spot.chart} aria-label="ETH reference price">
+      {candles.length ? <MarketChart candles={candles} source={feed?.source} />
+        : <p className={spot.empty}>{reference.loading ? "Loading ETH reference price" : "ETH reference price unavailable."}</p>}
+    </section>
+    <aside className={spot.ticket} aria-label="Swap">
+      <SpotTicket key={`${owner ?? "none"}:${domain}`} client={client} owner={owner ?? null} domain={domain}
+        setDomain={setDomain} draft={draft} setDraft={setDraft} />
+    </aside>
   </section>;
 }
 
-function SpotTicket({ client, owner, domain, setDomain }: { client: SpotReadClient | undefined; owner: Address;
-  domain: EvmDomain; setDomain: (domain: EvmDomain) => void }) {
+function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
+  client: SpotReadClient | undefined;
+  owner: Address | null;
+  domain: EvmDomain;
+  setDomain: (domain: EvmDomain) => void;
+  draft: Draft;
+  setDraft: (draft: Draft) => void;
+}) {
   const wallet = useEvmWallet();
+  const modal = useWalletModal();
   const config = useConfig();
   const market = MARKETS[domain];
   const network = NETWORKS[domain];
   const explorer = EXPLORERS[domain];
-  const [side, setSide] = useState<BaseSpotSide>("buy");
-  const [size, setSize] = useState("25");
-  const [slippage, setSlippage] = useState("50");
+  const { side, size, slippage } = draft;
   const [quote, setQuote] = useState<Quote | null>(null);
   const [pending, setPending] = useState<Submission | null>(null);
   const [result, setResult] = useState<{ hash: Hex; fill: Fill | null; side: BaseSpotSide } | null>(null);
@@ -93,17 +132,18 @@ function SpotTicket({ client, owner, domain, setDomain }: { client: SpotReadClie
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const { input, output } = testnetSpotAssets(market, side);
-  const snapshot = useQuery({ queryKey: ["spot-balances", domain, owner], enabled: client !== undefined, queryFn: async () => {
-    if (!client || await client.getChainId() !== market.chainId) throw new Error(`Expected ${network}.`);
+  const snapshot = useQuery({ queryKey: ["spot-balances", domain, owner], enabled: client !== undefined && owner !== null, queryFn: async () => {
+    if (!client || !owner || await client.getChainId() !== market.chainId) throw new Error(`Expected ${network}.`);
     return readAccount(client, market, owner);
   }, refetchInterval: 30_000, retry: false });
   const atoms = /^(?:0|[1-9]\d{0,7})(?:\.\d{1,18})?$/.test(size) && (size.split(".")[1]?.length ?? 0) <= input.decimals
     ? parseUnits(size, input.decimals) : BigInt(0);
   const balance = snapshot.data?.[side === "buy" ? 1 : 0];
+  const outputBalance = snapshot.data?.[side === "buy" ? 0 : 1];
   const enough = balance !== undefined && atoms <= balance;
 
   async function confirm(submission: Submission) {
-    if (!client) return;
+    if (!client || !owner) return;
     const confirmation = await wallet.waitForReceiptIdentity(domain, submission.hash);
     if (!confirmation.success) { setPending(null); setStatus(`The transaction reverted on ${network}.`); return; }
     if (submission.purpose === "swap") {
@@ -123,7 +163,7 @@ function SpotTicket({ client, owner, domain, setDomain }: { client: SpotReadClie
   }
 
   async function run(action: "quote" | "swap" | "confirm") {
-    if (lock.current || !client) return;
+    if (lock.current || !client || !owner) return;
     lock.current = true;
     setBusy(true);
     setStatus(null);
@@ -163,41 +203,53 @@ function SpotTicket({ client, owner, domain, setDomain }: { client: SpotReadClie
     } finally { lock.current = false; setBusy(false); }
   }
 
+  function updateDraft(changes: Partial<Draft>) {
+    setDraft({ ...draft, ...changes });
+    setQuote(null);
+  }
+
   const filled = result?.fill;
   const resultAssets = result ? testnetSpotAssets(market, result.side) : null;
-  return <>
-    <form className={styles.predictControls} onSubmit={(event) => { event.preventDefault(); if (atoms > BigInt(0) && !busy && !pending) void run("quote"); }}>
-      <label className={styles.field}>Network <select value={domain} disabled={busy || pending !== null} onChange={(event) => setDomain(event.target.value === "arbitrum" ? "arbitrum" : "base")}>
-        <option value="base">Base Sepolia</option><option value="arbitrum">Arbitrum Sepolia</option>
-      </select></label>
-      <label className={styles.field}>Side <select value={side} disabled={busy || pending !== null} onChange={(e) => {
-        const value = e.target.value === "sell" ? "sell" : "buy";
-        setSide(value); setSize(value === "buy" ? "25" : "0.005"); setQuote(null);
-      }}><option value="buy">Buy WETH</option><option value="sell">Sell WETH</option></select></label>
-      <label className={styles.field}>{input.symbol} to spend <input value={size} inputMode="decimal" maxLength={27} disabled={busy || pending !== null} onChange={(e) => { setSize(e.target.value); setQuote(null); }} /></label>
-      <label className={styles.field}>Slippage <select value={slippage} disabled={busy || pending !== null} onChange={(e) => { setSlippage(e.target.value); setQuote(null); }}>
-        <option value="25">0.25%</option><option value="50">0.50%</option><option value="100">1.00%</option>
-      </select></label>
-      <button type="submit" disabled={!client || busy || pending !== null || atoms === BigInt(0)}>Preview swap</button>
-    </form>
-    {!client ? <p className={styles.notice}>{network} RPC is unavailable.</p> : null}
-    {snapshot.data ? <p className={styles.caption}>Wallet {formatUnits(snapshot.data[0], 18)} WETH / {formatUnits(snapshot.data[1], 6)} {market.quote.symbol}. <Link href="/portfolio#balances-title">Test balances</Link></p> : null}
-    {quote ? <div className={styles.predictReview}>
-      <dl className={styles.stats}><div><dt>Maximum input</dt><dd>{formatUnits(quote.amountIn, input.decimals)} {input.symbol}</dd></div>
-        <div><dt>Expected output</dt><dd>{formatUnits(quote.expectedOut, output.decimals)} {output.symbol}</dd></div>
-        <div><dt>Minimum output</dt><dd>{formatUnits(quote.minOut, output.decimals)} {output.symbol}</dd></div></dl>
-      <p>Quote expires {new Date(Number(quote.deadline) * 1_000).toLocaleTimeString()}. The pool&apos;s {market.fee / 10_000}% fee is included. Network gas is separate.</p>
-      {!enough ? <p className={styles.notice}>The wallet balance is unavailable or below the required input.</p> : null}
-      <div className={styles.actionRow}>{wallet.onChain(domain)
-        ? <button type="button" disabled={busy || pending !== null || !enough} onClick={() => void run("swap")}>Approve exact input or sign swap</button>
-        : <button type="button" disabled={busy || pending !== null} onClick={() => void wallet.switchNetwork(domain)}>Switch to {network}</button>}</div>
+  const locked = busy || pending !== null;
+  const presets = side === "buy" ? ["10", "25", "100", "250"] : ["0.001", "0.005", "0.01", "0.05"];
+  return <form className={spot.form} onSubmit={(event) => { event.preventDefault(); if (!owner) { modal.open("evm"); return; } if (atoms > BigInt(0) && !locked) void run("quote"); }}>
+    <div className={spot.sides} role="group" aria-label="Side">
+      {(["buy", "sell"] as const).map((value) => <button key={value} type="button" aria-pressed={side === value} disabled={locked}
+        onClick={() => { if (value !== side) updateDraft({ side: value, size: value === "buy" ? "25" : "0.005" }); }}>{value === "buy" ? "Buy WETH" : "Sell WETH"}</button>)}
+    </div>
+    <div className={spot.chips} role="group" aria-label="Network">
+      {(["base", "arbitrum"] as const).map((value) => <button key={value} type="button" aria-pressed={domain === value} disabled={locked} onClick={() => setDomain(value)}>{NETWORKS[value]}</button>)}
+    </div>
+    <div className={spot.field}><label htmlFor="spot-amount">You pay {balance !== undefined ? <small>Balance {formatUnits(balance, input.decimals)} {input.symbol}</small> : null}</label>
+      <div><input id="spot-amount" value={size} inputMode="decimal" maxLength={27} disabled={locked} onChange={(e) => updateDraft({ size: e.target.value })} /><em>{input.symbol}</em></div></div>
+    <div className={spot.chips} role="group" aria-label="Amount presets">
+      {presets.map((value) => <button key={value} type="button" aria-pressed={size === value} disabled={locked} onClick={() => updateDraft({ size: value })}>{value}</button>)}
+    </div>
+    <span className={spot.field}>Slippage tolerance</span>
+    <div className={spot.chips} role="group" aria-label="Slippage">
+      {[["25", "0.25%"], ["50", "0.5%"], ["100", "1%"]].map(([value, label]) => <button key={value} type="button" aria-pressed={slippage === value} disabled={locked}
+        onClick={() => updateDraft({ slippage: value })}>{label}</button>)}
+    </div>
+    <dl className={spot.summary}>
+      <div><dt>You receive{outputBalance !== undefined ? <small>Balance {formatUnits(outputBalance, output.decimals)} {output.symbol}</small> : null}</dt><dd>{quote ? `${formatUnits(quote.expectedOut, output.decimals)} ${output.symbol}` : "-"}</dd></div>
+      <div><dt>Minimum received</dt><dd>{quote ? `${formatUnits(quote.minOut, output.decimals)} ${output.symbol}` : "-"}</dd></div>
+      <div><dt>Pool fee</dt><dd>{market.fee / 10_000}%</dd></div>
+      <div><dt>Quote expires</dt><dd>{quote ? new Date(Number(quote.deadline) * 1_000).toLocaleTimeString() : "-"}</dd></div>
+    </dl>
+    {quote && !enough ? <p className={spot.note}>The wallet balance is unavailable or below the required input.</p> : null}
+    {!owner ? <button type="submit" className={spot.primary}>Connect EVM wallet</button>
+      : !client ? <button type="button" className={spot.primary} disabled>{network} RPC unavailable</button>
+      : quote ? wallet.onChain(domain)
+        ? <button type="button" className={spot.primary} disabled={locked || !enough} onClick={() => void run("swap")}>{busy ? "Waiting for wallet" : side === "buy" ? "Approve or buy WETH" : "Approve or sell WETH"}</button>
+        : <button type="button" className={spot.primary} disabled={locked} onClick={() => void wallet.switchNetwork(domain)}>Switch to {network}</button>
+      : <button type="submit" className={spot.primary} disabled={locked || atoms === BigInt(0)}>{busy ? "Getting quote" : "Get quote"}</button>}
+    {pending ? <div className={spot.links}><button type="button" disabled={busy} onClick={() => void run("confirm")}>Check confirmation</button>
+      <a href={`${explorer}/tx/${pending.hash}`} target="_blank" rel="noreferrer">Pending transaction</a></div> : null}
+    {status ? <p className={spot.status} role="status">{status}</p> : null}
+    {result && resultAssets ? <div className={spot.status}>
+      {filled ? <p>Spent {formatUnits(filled.spent, resultAssets.input.decimals)} {resultAssets.input.symbol}, received {formatUnits(filled.received, resultAssets.output.decimals)} {resultAssets.output.symbol}. L2 execution gas {formatUnits(filled.gas, 18)} ETH</p> : null}
+      <a href={`${explorer}/tx/${result.hash}`} target="_blank" rel="noreferrer">View receipt</a>
     </div> : null}
-    {pending ? <div className={styles.actionRow}><button type="button" disabled={busy} onClick={() => void run("confirm")}>Check confirmation</button>
-      <a href={`${explorer}/tx/${pending.hash}`} target="_blank" rel="noreferrer">View pending transaction</a></div> : null}
-    {status ? <p className={styles.notice} role="status">{status}</p> : null}
-    {result && resultAssets ? <div className={styles.predictReview}>
-      {filled ? <p>Spent {formatUnits(filled.spent, resultAssets.input.decimals)} {resultAssets.input.symbol} / Received {formatUnits(filled.received, resultAssets.output.decimals)} {resultAssets.output.symbol} / L2 execution gas {formatUnits(filled.gas, 18)} ETH</p> : null}
-      <a href={`${explorer}/tx/${result.hash}`} target="_blank" rel="noreferrer">View {network} receipt</a>
-    </div> : null}
-  </>;
+    <p className={spot.note}>Test network pool. Network gas is separate. <Link href="/portfolio#balances-title">Get test balances</Link></p>
+  </form>;
 }

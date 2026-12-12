@@ -1,5 +1,5 @@
 .wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.toolbar { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); }
+.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-height: 38px; padding: 5px 10px; border-bottom: 1px solid var(--line-soft); }
 .group { display: flex; gap: 2px; }
 .group button, .toggle {
   height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-small); background: transparent;
@@ -19,3 +19,10 @@
 .legend .up { color: var(--up); }
 .legend .down { color: var(--down); }
 .ma { color: #89a9bc; }
+
+@media (max-width: 540px) {
+  .toolbar { gap: 4px; padding-inline: 6px; }
+  .group button, .toggle { padding-inline: 6px; }
+  .divider { margin-inline: 1px; }
+  .source { flex-basis: 100%; margin-left: 2px; }
+}
