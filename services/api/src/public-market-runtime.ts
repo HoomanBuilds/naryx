@@ -1,6 +1,7 @@
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import type { StockCoverConfig } from "./public-api.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { createMarketStream } from "./market-stream.js";
@@ -316,6 +317,31 @@ function authorityKeys(value: string | undefined, database: string, variable: st
     authorities.set(keyId, key);
   }
   return authorities;
+}
+
+const STOCK_CHAIN_IDS = new Set([31_337, 31_338, 84_532]);
+
+/**
+ * The touch cover quoter: a secp256k1 key file (0x-prefixed hex) that signs cover quotes for NARYX_STOCK_COVER_ADDRESS,
+ * read against NARYX_STOCK_RELAY_ADDRESS over NARYX_STOCK_RPC_URL. Only local chains and Base Sepolia are accepted.
+ */
+function loadStockCoverConfig(environment: NodeJS.ProcessEnv): StockCoverConfig | undefined {
+  const keyPath = environment.NARYX_STOCK_COVER_QUOTER_KEY_FILE;
+  if (keyPath === undefined || keyPath === "") return undefined;
+  const chainId = Number(environment.NARYX_STOCK_CHAIN_ID ?? "");
+  if (!STOCK_CHAIN_IDS.has(chainId)) throw new PublicMarketConfigError("NARYX_STOCK_CHAIN_ID must be 31337, 31338 or 84532.");
+  const rpcUrl = environment.NARYX_STOCK_RPC_URL ?? "";
+  if (!/^https?:\/\/[^\s]{1,512}$/.test(rpcUrl)) throw new PublicMarketConfigError("NARYX_STOCK_RPC_URL must be an http(s) URL.");
+  const cover = environment.NARYX_STOCK_COVER_ADDRESS ?? "";
+  const relay = environment.NARYX_STOCK_RELAY_ADDRESS ?? "";
+  if (!/^0x[0-9a-fA-F]{40}$/.test(cover) || !/^0x[0-9a-fA-F]{40}$/.test(relay)) {
+    throw new PublicMarketConfigError("NARYX_STOCK_COVER_ADDRESS and NARYX_STOCK_RELAY_ADDRESS must be addresses.");
+  }
+  const path = absolute(keyPath, "NARYX_STOCK_COVER_QUOTER_KEY_FILE");
+  if (statSync(path).size > 256) throw new PublicMarketConfigError("NARYX_STOCK_COVER_QUOTER_KEY_FILE is too large to be a key.");
+  const quoterKey = readFileSync(path, "utf8").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(quoterKey)) throw new PublicMarketConfigError("NARYX_STOCK_COVER_QUOTER_KEY_FILE must hold a 0x-prefixed secp256k1 key.");
+  return { chainId, rpcUrl, cover: cover as `0x${string}`, relay: relay as `0x${string}`, quoterKey: quoterKey as `0x${string}` };
 }
 
 /**
@@ -931,7 +957,9 @@ export function loadPublicMarketRuntime(
         process.stderr.write(`Event book history uses process memory: ${error instanceof Error ? error.message : 'database unavailable'}\n`);
       }
     }
+    const stockCover = loadStockCoverConfig(environment);
     const publicHandler = createPublicApiHandler({
+      ...(stockCover === undefined ? {} : { stockCover }),
       ...(eventBookHistory === undefined ? {} : { eventBookHistory }),
       packageQuantityScales: new Map([...support.backingAtomsPerPackageUnit]
         .flatMap(([id, backing]) => backing.quantityScale === undefined ? [] : [[id, backing.quantityScale] as const])),

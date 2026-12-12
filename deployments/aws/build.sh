@@ -9,7 +9,7 @@ if [ "$(npm --version | cut -d. -f1)" -lt 11 ]; then
   echo "npm $(npm --version) is too old: install npm 11 (deployments/aws/README.md, Install)" >&2
   exit 1
 fi
-for dir in packages/protocol-types packages/adapter-core packages/adapters/evm packages/adapters/solana \
+for dir in packages/protocol-types packages/sdk packages/adapter-core packages/adapters/evm packages/adapters/solana \
            packages/adapters/hyperliquid services/api services/solver services/keeper services/indexer; do
   echo "== $dir"
   (cd "$root/$dir" && npm ci --no-audit --no-fund && npm run build)

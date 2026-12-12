@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createStockCoverQuoter, rpcStockCoverReads, StockCoverQuoteError } from "./stock-cover-quoter.js";
 import bs58 from "bs58";
 import { createMarketWorkspace, WORKSPACE_CATEGORIES } from './market-workspace.js';
 import type { EventBookHistory } from './event-book-history.js';
@@ -306,6 +307,14 @@ export function privateRfqResponseMatchesQuote(
     && quote.quoteHash === response.quoteHash;
 }
 
+export interface StockCoverConfig {
+  readonly chainId: number;
+  readonly rpcUrl: string;
+  readonly cover: `0x${string}`;
+  readonly relay: `0x${string}`;
+  readonly quoterKey: `0x${string}`;
+}
+
 export interface PublicApiOptions {
   readonly exchange: PublicExchangeStore;
   readonly packageQuantityScales?: ReadonlyMap<string, bigint>;
@@ -371,6 +380,8 @@ export interface PublicApiOptions {
   readonly rateLimit: { readonly windowMs: number; readonly maxRequests: number };
   readonly clockMs?: () => number;
   readonly eventBookHistory?: EventBookHistory;
+  /** Signs touch cover quotes for the stock contracts; without it the quote route answers 503. */
+  readonly stockCover?: StockCoverConfig;
 }
 
 class RequestError extends Error {
@@ -524,6 +535,12 @@ export function createPublicApiHandler(options: PublicApiOptions) {
   const { windowMs, maxRequests } = options.rateLimit;
   const clockMs = options.clockMs ?? Date.now;
   const workspace = createMarketWorkspace(clockMs, options.eventBookHistory);
+  const stockCover = options.stockCover === undefined ? undefined : createStockCoverQuoter({
+    chainId: options.stockCover.chainId, cover: options.stockCover.cover, quoterKey: options.stockCover.quoterKey,
+    nowSeconds: () => BigInt(Math.floor(clockMs() / 1_000)),
+    reads: rpcStockCoverReads(options.stockCover.rpcUrl, options.stockCover.relay, async (ticker) =>
+      (await workspace.perpContext(ticker))?.candles?.entries.map((bar) => Number(bar.close)) ?? []),
+  });
   let standalone: ReturnType<typeof loadStandalonePerpWorkspace> | undefined;
   function standalonePerpRuntime() {
     if (standalone === undefined) {
@@ -1028,6 +1045,16 @@ export function createPublicApiHandler(options: PublicApiOptions) {
     if (path === '/v1/workspace/perps/stats') {
       onlyParams(url, []);
       return workspace.perpStats().catch(() => { throw new RequestError(503, 'PERP_STATS_UNAVAILABLE', 'Phoenix market stats are unavailable.'); });
+    }
+    if (path === '/v1/stocks/cover-quote') {
+      onlyParams(url, ['buyer', 'ticker', 'direction', 'levelE8', 'payoutAtoms', 'horizonSeconds']);
+      if (stockCover === undefined) throw new RequestError(503, 'COVER_QUOTER_UNAVAILABLE', 'The cover quoter is not configured.');
+      const field = (name: string) => url.searchParams.get(name) ?? '';
+      return stockCover.quote({ buyer: field('buyer'), ticker: field('ticker'), direction: field('direction'), levelE8: field('levelE8'),
+        payoutAtoms: field('payoutAtoms'), horizonSeconds: field('horizonSeconds') }).catch((error: unknown) => {
+        if (error instanceof StockCoverQuoteError) throw new RequestError(error.code === 'INVALID_REQUEST' ? 400 : 409, error.code, error.message);
+        throw new RequestError(503, 'COVER_QUOTER_UNAVAILABLE', 'The cover quoter could not read the chain.');
+      });
     }
     if (path === '/v1/workspace/logos') {
       onlyParams(url, []);

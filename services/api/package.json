@@ -32,6 +32,7 @@
     "@naryx/adapter-evm": "file:../../packages/adapters/evm",
     "@naryx/adapter-solana": "file:../../packages/adapters/solana",
     "@naryx/protocol-types": "file:../../packages/protocol-types",
+    "@naryx/sdk": "file:../../packages/sdk",
     "@solana/addresses": "8.3.0",
     "@solana/transaction-messages": "8.3.0",
     "@solana/transactions": "8.3.0",
