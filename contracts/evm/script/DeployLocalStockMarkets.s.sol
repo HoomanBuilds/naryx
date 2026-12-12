@@ -12,15 +12,8 @@ import {NaryxRefundRouter} from "../src/stocks/NaryxRefundRouter.sol";
 import {NaryxStockVault} from "../src/stocks/NaryxStockVault.sol";
 import {NaryxStockVaultRegistry} from "../src/stocks/NaryxStockVaultRegistry.sol";
 
-/// @notice Deploys and seeds the whole stocks suite on a local chain only, and records the addresses in
-/// deployments/local/stocks.json. The oracle and session authority is the second default Anvil account and the cover
-/// quoter the third; both are public development accounts. Each vault is seeded by a deployer deposit before its
-/// buffer is funded, so the seed buffer belongs to the deployer's shares rather than to the first outside depositor.
-contract DeployLocalStockMarkets is Script {
-    address internal constant ORACLE = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8;
-    address internal constant QUOTER = 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC;
+abstract contract StockMarketsDeployment is Script {
     uint32 internal constant PRICE_AGE_SECONDS = 300;
-    string internal constant OUTPUT = "../../deployments/local/stocks.json";
 
     struct Asset {
         bytes32 symbol;
@@ -40,7 +33,13 @@ contract DeployLocalStockMarkets is Script {
         NaryxStockVaultRegistry registry;
     }
 
-    error LocalChainOnly(uint256 chainId);
+    struct Config {
+        address oracle;
+        address quoter;
+        uint64 publishTime;
+        uint256 faucetCap;
+        string output;
+    }
 
     function assets() public pure returns (Asset[12] memory) {
         return [
@@ -59,26 +58,24 @@ contract DeployLocalStockMarkets is Script {
         ];
     }
 
-    function run() external returns (Suite memory suite) {
-        if (block.chainid != 31_337 && block.chainid != 31_338) revert LocalChainOnly(block.chainid);
-        Asset[12] memory list = assets();
+    function _deploy(Asset[12] memory list, Config memory config) internal returns (Suite memory suite) {
         vm.startBroadcast();
         (, address deployer,) = vm.readCallers();
-        suite = _deployCore(deployer);
-        _seedPrices(suite, list);
+        suite = _deployCore(deployer, config);
+        _seedPrices(suite, list, config.publishTime);
         _configureMarkets(suite, deployer, list);
-        suite.relay.setAuthority(ORACLE);
-        suite.issuer.setSessionAuthority(ORACLE);
+        suite.relay.setAuthority(config.oracle);
+        suite.issuer.setSessionAuthority(config.oracle);
         vm.stopBroadcast();
-        _record(suite, list);
+        _record(suite, list, config);
     }
 
-    function _deployCore(address deployer) internal returns (Suite memory suite) {
-        suite.usdc = new NaryxTestAsset("Naryx Test USDC", "tUSDC", 6, type(uint128).max);
+    function _deployCore(address deployer, Config memory config) internal returns (Suite memory suite) {
+        suite.usdc = new NaryxTestAsset("Naryx Test USDC", "tUSDC", 6, config.faucetCap);
         suite.relay = new NaryxPriceRelay(deployer, deployer);
         suite.issuer = new NaryxStockIssuer(deployer, suite.usdc, suite.relay, deployer, 10, 50, PRICE_AGE_SECONDS);
         suite.perp = new NaryxIsolatedPerp(deployer, suite.usdc, suite.relay);
-        suite.cover = new NaryxTouchCover(deployer, suite.usdc, suite.relay, QUOTER, 300);
+        suite.cover = new NaryxTouchCover(deployer, suite.usdc, suite.relay, config.quoter, 300);
         suite.pool = new NaryxUnderwriterPool(deployer, suite.usdc, address(suite.cover));
         suite.router = new NaryxRefundRouter(suite.usdc, suite.perp, suite.cover);
         suite.registry = new NaryxStockVaultRegistry(deployer);
@@ -92,10 +89,10 @@ contract DeployLocalStockMarkets is Script {
         suite.pool.fund(1_000_000e6);
     }
 
-    function _seedPrices(Suite memory suite, Asset[12] memory list) internal {
+    function _seedPrices(Suite memory suite, Asset[12] memory list, uint64 publishTime) internal {
         NaryxPriceRelay.PriceUpdate[] memory updates = new NaryxPriceRelay.PriceUpdate[](list.length);
         for (uint256 i; i < list.length; ++i) {
-            updates[i] = NaryxPriceRelay.PriceUpdate(list[i].symbol, list[i].priceE8, uint64(block.timestamp));
+            updates[i] = NaryxPriceRelay.PriceUpdate(list[i].symbol, list[i].priceE8, publishTime);
         }
         suite.relay.post(updates);
     }
@@ -140,7 +137,7 @@ contract DeployLocalStockMarkets is Script {
         }
     }
 
-    function _record(Suite memory suite, Asset[12] memory list) internal {
+    function _record(Suite memory suite, Asset[12] memory list, Config memory config) internal {
         string memory tokens = "tokens";
         string memory vaults = "vaults";
         string memory tokensJson;
@@ -160,12 +157,11 @@ contract DeployLocalStockMarkets is Script {
         vm.serializeAddress(root, "underwriterPool", address(suite.pool));
         vm.serializeAddress(root, "refundRouter", address(suite.router));
         vm.serializeAddress(root, "vaultRegistry", address(suite.registry));
-        vm.serializeAddress(root, "oracleAuthority", ORACLE);
-        vm.serializeAddress(root, "quoter", QUOTER);
+        vm.serializeAddress(root, "oracleAuthority", config.oracle);
+        vm.serializeAddress(root, "quoter", config.quoter);
         vm.serializeString(root, "tokens", tokensJson);
         string memory json = vm.serializeString(root, "vaults", vaultsJson);
-        vm.createDir("../../deployments/local", true);
-        vm.writeJson(json, OUTPUT);
+        vm.writeJson(json, config.output);
     }
 
     function _name(bytes32 symbol) internal pure returns (string memory) {
@@ -176,5 +172,24 @@ contract DeployLocalStockMarkets is Script {
             out[i] = symbol[i];
         }
         return string(out);
+    }
+}
+
+contract DeployLocalStockMarkets is StockMarketsDeployment {
+    error LocalChainOnly(uint256 chainId);
+
+    function run() external returns (Suite memory suite) {
+        if (block.chainid != 31_337 && block.chainid != 31_338) revert LocalChainOnly(block.chainid);
+        vm.createDir("../../deployments/local", true);
+        return _deploy(
+            assets(),
+            Config({
+                oracle: 0x70997970C51812dc3A010C7d01b50e0d17dc79C8,
+                quoter: 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC,
+                publishTime: uint64(block.timestamp),
+                faucetCap: type(uint128).max,
+                output: "../../deployments/local/stocks.json"
+            })
+        );
     }
 }
