@@ -5,9 +5,8 @@
   width: 100%;
   max-width: none;
   flex-direction: column;
-  gap: 16px;
   margin: 0 auto;
-  padding: 22px 20px 48px;
+  padding-block-end: 40px;
   animation: pageIn 0.32s var(--ease-out) both;
 }
 
@@ -29,6 +28,8 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px 24px;
+  border-block-end: 1px solid var(--line-soft);
+  padding: 16px;
 }
 
 .pageHead h1 {
@@ -604,9 +605,7 @@
 .card {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  background: var(--panel);
+  border-block-end: 1px solid var(--line-soft);
 }
 
 .cardHead {
@@ -652,9 +651,7 @@
 .summary {
   display: grid;
   gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-block-end: 1px solid var(--line-soft);
   background: var(--line-soft);
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -664,7 +661,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 6px;
-  background: var(--panel);
+  background: var(--canvas);
   padding: 14px 16px;
 }
 
@@ -991,9 +988,9 @@ a.ghost {
 .portfolioOverview, .portfolioServices, .networkOverview {
   display: grid;
   min-width: 0;
-  align-items: start;
-  gap: 12px;
 }
+
+:is(.portfolioOverview, .portfolioServices, .networkOverview, .split) > * + * { border-inline-start: 1px solid var(--line-soft); }
 
 .portfolioOverview { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
 .fundingDetails { border-top: 1px solid var(--line-soft); padding: 10px 16px; font-size: 12px; }
@@ -1055,7 +1052,6 @@ a.ghost {
 
 .split {
   display: grid;
-  gap: 16px;
   grid-template-columns: minmax(0, 1fr) 360px;
 }
 
@@ -1119,10 +1115,7 @@ a.ghost {
 }
 
 .notice {
-  border: 1px solid var(--line-soft);
   border-left: 2px solid var(--fixture);
-  border-radius: 8px;
-  background: var(--panel);
   color: var(--text-secondary);
   padding: 10px 14px;
   font-size: 12.5px;
@@ -1135,12 +1128,12 @@ a.ghost {
   .split {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  :is(.portfolioOverview, .split) > * + * { border-inline-start: 0; }
 }
 
 @media (max-width: 720px) {
-  .page {
-    padding: 16px 12px 40px;
-  }
+  .pageHead { padding: 12px; }
 
   .summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1151,6 +1144,7 @@ a.ghost {
   .evidenceBar { flex-wrap: wrap; }
 
   .portfolioServices, .networkOverview { grid-template-columns: minmax(0, 1fr); }
+  :is(.portfolioServices, .networkOverview) > * + * { border-inline-start: 0; }
   .promotionRail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .promotionRail li { border-bottom: 1px solid var(--line-soft); }
 }
@@ -1331,7 +1325,6 @@ a.ghost {
 
 .transparencyGrid {
   display: grid;
-  gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
 }
 
@@ -1341,9 +1334,7 @@ a.ghost {
   flex-direction: column;
   gap: 6px;
   overflow-x: auto;
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  background: var(--panel);
+  border-block-end: 1px solid var(--line-soft);
   padding: 10px 12px;
 }
 

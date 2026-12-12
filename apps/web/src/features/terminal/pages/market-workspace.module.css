@@ -1,8 +1,6 @@
 .panel, .eventHeader {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
+  border-block-end: 1px solid var(--line-soft);
 }
 
 .marketTabs {
@@ -10,7 +8,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 18px;
-  margin-top: -10px;
+  padding-inline: 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 .marketTabs h1 { margin: 0 10px 0 0; padding-right: 22px; border-right: 1px solid var(--line); color: var(--text-primary); font-size: 16px; font-weight: 600; line-height: 20px; }
@@ -56,7 +54,6 @@
 }
 
 .eventHeader {
-  background: var(--panel-raised);
   padding: 16px;
 }
 
@@ -71,7 +68,6 @@
 .selected, .detailMain {
   display: grid;
   min-width: 0;
-  gap: 10px;
 }
 
 .notice, .caption, .railTitle { padding: 10px 12px; }
@@ -153,19 +149,21 @@
 .predictControls .field { min-width: min(145px, 100%); }
 .predictControls button:disabled, .actionRow button:disabled { opacity: 0.55; cursor: not-allowed; }
 .predictTicket { border-top: 1px solid var(--line); }
-.predictReview { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); margin: 0 12px 12px; border-radius: var(--radius-small); font-size: 12px; }
+.predictReview { display: grid; gap: 6px; padding: 12px 0 0; border-block-start: 1px solid var(--line-soft); margin: 0 12px 12px; font-size: 12px; }
 .predictReview p { color: var(--text-secondary); }
 .exposureRow, .scenario { display: grid; gap: 6px; padding: 10px 12px; font-size: 12px; border-bottom: 1px solid var(--line-soft); }
 .exposureRow span, .scenario p { color: var(--text-secondary); }
 .exposureRow a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
 .scenario { padding: 8px 0; }
 .scenario button { justify-self: start; min-height: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 4px 8px; }
-.marketContext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 360px); gap: 12px; }
-.equityDetail { border: 1px solid var(--line); border-radius: var(--radius-small); margin: 0 12px 12px; }
+.marketContext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 360px); }
+.marketContext > * + * { border-inline-start: 1px solid var(--line-soft); }
+.equityDetail { border-block-start: 1px solid var(--line-soft); }
 .eventLink { padding: 8px 12px; color: var(--yellow); font-size: 12px; }
 
 @media (max-width: 1110px) {
   .marketContext { grid-template-columns: minmax(0, 1fr); }
+  .marketContext > * + * { border-inline-start: 0; }
   .ticket { position: static; }
 }
 
@@ -189,7 +187,7 @@
 .venueLinks a:hover { border-color: var(--yellow-edge); color: var(--yellow); }
 
 @media (max-width: 900px) {
-  .marketTabs { flex-wrap: nowrap; gap: 14px; max-width: 100%; overflow-x: auto; }
+  .marketTabs { flex-wrap: nowrap; gap: 14px; max-width: 100%; overflow-x: auto; padding-inline: 12px; }
   .marketTabs > * { flex: none; }
   .marketTabs h1 { margin-right: 0; padding-right: 14px; }
 }

@@ -1,4 +1,4 @@
-.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.board { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .num { text-align: right; font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-faint); }
@@ -11,7 +11,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px 40px;
-  padding: 8px 2px 0;
+  padding: 16px 16px 0;
 }
 .head h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .head p { margin: 4px 0 0; color: var(--text-dim); font-size: 12px; }
@@ -19,9 +19,9 @@
 .stats dt { color: var(--text-faint); font-size: 11px; }
 .stats dd { margin: 3px 0 0; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 15px; font-variant-numeric: tabular-nums; }
 
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; }
 .spacer { flex: 1 1 auto; }
-.segment { display: flex; flex-wrap: wrap; max-width: 100%; gap: 2px; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 2px; background: var(--panel); }
+.segment { display: flex; flex-wrap: wrap; max-width: 100%; gap: 2px; }
 .segment button {
   border: 0;
   border-radius: var(--radius-small);
@@ -61,9 +61,9 @@
   outline: 2px solid var(--yellow); outline-offset: 2px;
 }
 
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 4px; align-items: start; }
-.chain, .detail { min-width: 0; border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--panel); }
-.chain { display: flex; flex-direction: column; overflow: hidden; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; border-block: 1px solid var(--line-soft); }
+.chain, .detail { min-width: 0; }
+.chain { display: flex; flex-direction: column; overflow: hidden; border-inline-end: 1px solid var(--line-soft); }
 
 .expiries {
   display: flex;
@@ -186,6 +186,7 @@
 
 @media (max-width: 1100px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
+  .chain { border-inline-end: 0; border-block-end: 1px solid var(--line-soft); }
   .detail { position: static; }
   .spacer { display: none; }
 }
