@@ -7,10 +7,7 @@ import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { MarketAlerts } from "../market-alerts";
 import { usePublicPackageMarkets, usePublicPackageOpportunities, usePublicSeriesCurve } from "../public-market-feed";
 import { useTerminal } from "../shell/terminal-context";
-import type { WorkspaceEquity, WorkspaceEventList, WorkspaceFeed, WorkspaceFundingMarket, WorkspaceOption, WorkspacePerp } from "@naryx/sdk";
 import { marketAssetLabel } from "../market-label";
-import { InstrumentLogo } from "@/features/brand/instrument-logo";
-import { useMarketWorkspace } from "./use-market-workspace";
 import { packageMarketName, packageMarketVariant } from "../market-label";
 import { chainOf } from "@/features/brand/chain-icons";
 import { MarketTransparency } from "./market-transparency";
@@ -102,81 +99,6 @@ function human(value: string | null): string {
   return value === null ? "Not published" : value.replaceAll("_", " ").replaceAll("-", " ");
 }
 
-type CrossHit = { id: string; symbol: string; iconUrl: string | null; label: string; detail: string; href: string; source: string };
-
-function CrossMarketSearch({ baseUrl }: { baseUrl: string | null }) {
-  const [term, setTerm] = useState("");
-  const query = term.trim();
-  const enabled = query.length >= 2 && /^[A-Za-z0-9._-]{1,32}$/.test(query);
-  const lower = query.toLowerCase();
-  const baseStocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity>>(baseUrl, enabled ? "/v1/workspace/base-stocks" : null, 120_000);
-  const xstocks = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity> & { complete: boolean }>(baseUrl, enabled ? "/v1/workspace/equities" : null, 120_000);
-  const perps = useMarketWorkspace<WorkspaceFeed<WorkspacePerp>>(baseUrl, enabled ? "/v1/workspace/perps" : null, 120_000);
-  const rates = useMarketWorkspace<WorkspaceFeed<WorkspaceFundingMarket> & { complete: boolean }>(baseUrl, enabled ? "/v1/workspace/funding-markets" : null, 120_000);
-  const options = useMarketWorkspace<WorkspaceFeed<WorkspaceOption> & { pages: number }>(baseUrl,
-    enabled ? `/v1/workspace/options?${new URLSearchParams({ currency: query.toUpperCase(), page: "1", network: "testnet" })}` : null, 120_000);
-  const events = useMarketWorkspace<WorkspaceEventList>(baseUrl,
-    enabled ? `/v1/workspace/events?${new URLSearchParams({ query })}` : null, 120_000);
-  const matches = (value: string | null | undefined) => (value ?? "").toLowerCase().includes(lower);
-  const hits: CrossHit[] = [];
-  if (enabled) {
-    for (const asset of baseStocks.data?.entries ?? []) {
-      if (matches(asset.symbol) || matches(asset.name) || matches(asset.underlyingSymbol)) hits.push({
-        id: `base:${asset.symbol}`, symbol: asset.underlyingSymbol, iconUrl: asset.iconUrl ?? null, label: `${asset.symbol} / ${asset.name}`, detail: "Base B20 tokenized stock",
-        href: `/markets?view=equities&issuer=Base&symbol=${encodeURIComponent(asset.symbol)}`, source: baseStocks.data?.source ?? "Base",
-      });
-    }
-    for (const asset of xstocks.data?.entries ?? []) {
-      if (matches(asset.symbol) || matches(asset.name) || matches(asset.underlyingSymbol)) hits.push({
-        id: `xstocks:${asset.symbol}`, symbol: asset.underlyingSymbol, iconUrl: asset.iconUrl ?? null, label: `${asset.symbol} / ${asset.name}`, detail: "xStocks tokenized stock",
-        href: `/markets?view=equities&issuer=xStocks&symbol=${encodeURIComponent(asset.symbol)}`, source: xstocks.data?.source ?? "xStocks",
-      });
-    }
-    for (const market of perps.data?.entries ?? []) {
-      if (matches(market.symbol) || matches(market.name)) hits.push({
-        id: `perp:${market.symbol}`, symbol: market.symbol, iconUrl: market.iconUrl ?? null, label: `${market.symbol} / ${market.name}`, detail: `Phoenix perpetual (${market.assetClass ?? "unclassified"})`,
-        href: "/markets?view=perps", source: perps.data?.source ?? "Phoenix",
-      });
-    }
-    for (const market of rates.data?.entries ?? []) {
-      if (matches(market.symbol) || matches(market.name) || matches(market.underlying)) hits.push({
-        id: `rate:${market.id}`, symbol: market.underlying ?? market.symbol, iconUrl: null, label: `${market.symbol} / ${market.name}`, detail: "Boros funding market",
-        href: "/markets?view=rates", source: rates.data?.source ?? "Boros",
-      });
-    }
-    for (const option of options.data?.entries ?? []) {
-      if (matches(option.id) || matches(option.underlying)) hits.push({
-        id: `option:${option.id}`, symbol: option.underlying, iconUrl: null, label: option.id, detail: `Derive ${option.kind} option`,
-        href: `/markets?view=options&currency=${encodeURIComponent(option.underlying)}`, source: options.data?.source ?? "Derive",
-      });
-    }
-    for (const event of events.data?.predictions?.entries ?? []) {
-      if (matches(event.title) || event.tags.some(matches)) hits.push({
-        id: `event:${event.id}`, symbol: query, iconUrl: null, label: event.title, detail: "Prediction event",
-        href: `/events?${new URLSearchParams({ query, event: event.id })}`, source: events.data?.predictions?.source ?? "Jupiter",
-      });
-    }
-  }
-  const loading = enabled && (baseStocks.loading || xstocks.loading || perps.loading || rates.loading || options.loading || events.loading);
-  return <section className={styles.card} aria-labelledby="cross-market-title">
-    <div className={styles.cardHead}><div>
-      <h2 id="cross-market-title">Find an instrument across markets</h2>
-      <p>Search Base B20 stocks, xStocks, perpetuals, funding rates, options, and events, then open the matching terminal view.</p>
-    </div></div>
-    <form className={`${styles.cardBody} ${styles.scanControls}`} onSubmit={(event) => event.preventDefault()}>
-      <label><span>Ticker, company, or underlying</span><input value={term} maxLength={32} onChange={(event) => setTerm(event.target.value)} placeholder="e.g. TSLA, NVDA, BTC" /></label>
-    </form>
-    {enabled ? <p className={styles.caption}>{loading ? "Searching catalogues" : `${hits.length} match${hits.length === 1 ? "" : "es"}`}</p> : null}
-    {hits.length > 0 ? <div className={styles.scroll}><table className={styles.table}>
-      <thead><tr><th>Instrument</th><th>Type</th><th>Source</th><th aria-label="Open" /></tr></thead>
-      <tbody>{hits.slice(0, 40).map((hit) => <tr key={hit.id}>
-        <td title={hit.id}><InstrumentLogo symbol={hit.symbol} url={hit.iconUrl} size={16} /> {hit.label}</td><td>{hit.detail}</td><td>{hit.source}</td>
-        <td><Link className={styles.ghost} href={hit.href}>Open</Link></td>
-      </tr>)}</tbody>
-    </table></div> : null}
-  </section>;
-}
-
 export function MarketsView() {
   const { publicApiBaseUrl } = useTerminal();
   const params = useSearchParams();
@@ -188,13 +110,12 @@ export function MarketsView() {
       {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "all" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
       <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
     </nav>
-    {view !== "all" && view !== "desk" ? <CrossMarketSearch baseUrl={publicApiBaseUrl} /> : null}
     {view === "all" ? <AllMarketsBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "desk" ? <StockDesk /> : null}
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue key={`${params.get("issuer") ?? ""}:${params.get("symbol") ?? ""}`} baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <TestnetSpot /> : null}
-    {view === "perps" ? <><StandalonePerpTicket baseUrl={publicApiBaseUrl} /><PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} /></> : null}
+    {view === "perps" ? <><PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} /><StandalonePerpTicket baseUrl={publicApiBaseUrl} /></> : null}
     {view === "options" ? <OptionMarketBoard key={params.get("currency") ?? ""} baseUrl={publicApiBaseUrl} initialCurrency={params.get("currency")} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
   </main>;
