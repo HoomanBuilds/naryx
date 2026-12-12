@@ -42,7 +42,7 @@ export interface StockCoverQuoteRequest {
   readonly horizonSeconds: string;
 }
 
-export type StockCoverQuoteCode = 'INVALID_REQUEST' | 'STALE_PRICE' | 'NO_VOLATILITY' | 'NOT_QUOTABLE';
+export type StockCoverQuoteCode = 'INVALID_REQUEST' | 'STALE_PRICE' | 'NO_VOLATILITY' | 'WRONG_SIDE' | 'ALREADY_TOUCHED' | 'NOT_QUOTABLE';
 
 export class StockCoverQuoteError extends Error {
   readonly code: StockCoverQuoteCode;
@@ -92,11 +92,18 @@ export function createStockCoverQuoter(options: StockCoverQuoterOptions) {
       }
       const volatility = realizedVolatility(await options.reads.hourlyCloses(input.ticker), 3_600);
       if (volatility === null || volatility === 0) throw new StockCoverQuoteError('NO_VOLATILITY', 'Not enough price history to price a cover.');
+      const below = input.direction === 'down';
+      if (below ? input.levelE8 >= price.priceE8 : input.levelE8 <= price.priceE8) {
+        throw new StockCoverQuoteError('WRONG_SIDE', `The level must be ${below ? 'below' : 'above'} the current price.`);
+      }
       const { startHour } = coverWindow(now, input.horizonSeconds);
       const seen = await options.reads.relayExtremes(symbol, startHour, now / HOUR * HOUR + HOUR);
+      if (seen.posts > 0n && (below ? seen.lowE8 <= input.levelE8 : seen.highE8 >= input.levelE8)) {
+        throw new StockCoverQuoteError('ALREADY_TOUCHED', 'The price already reached this level in the current hour; it can be covered from the next hour.');
+      }
       const quote = priceCoverQuote({ ...input, spotE8: price.priceE8, volatility, nowSeconds: now, loadBps, quoteTtlSeconds: ttl,
         nonce: nonce(), windowLowE8: seen.posts > 0n ? seen.lowE8 : null, windowHighE8: seen.posts > 0n ? seen.highE8 : null });
-      if (!quote) throw new StockCoverQuoteError('NOT_QUOTABLE', 'This level is touched, on the wrong side of the price, or too likely to touch.');
+      if (!quote) throw new StockCoverQuoteError('NOT_QUOTABLE', 'This level is too likely to be touched to cover.');
       const signature = await account.signTypedData(coverQuoteTypedData(options.chainId, options.cover, quote));
       const encoded = Object.fromEntries(Object.entries(quote).map(([key, value]) => [key, typeof value === 'bigint' ? value.toString() : value]));
       return { quote: encoded as SignedStockCoverQuote['quote'], signature, quoter: account.address, spotE8: price.priceE8.toString(), volatility };

@@ -47,8 +47,9 @@ test('refuses stale prices, flat history, touched windows and malformed requests
   await reject(reads({ price: 0n }).port, request, 'STALE_PRICE');
   await reject(reads({ closes: [1, 1, 1, 1] }).port, request, 'NO_VOLATILITY');
   await reject(reads({ closes: [1] }).port, request, 'NO_VOLATILITY');
-  await reject(reads({ posts: 1n, low: 9_000_000_000n, high: 10_000_000_000n }).port, request, 'NOT_QUOTABLE');
-  await reject(reads().port, { ...request, levelE8: '11000000000' }, 'NOT_QUOTABLE');
+  await reject(reads({ posts: 1n, low: 9_000_000_000n, high: 10_000_000_000n }).port, request, 'ALREADY_TOUCHED');
+  await reject(reads().port, { ...request, levelE8: '11000000000' }, 'WRONG_SIDE');
+  await reject(reads({ closes: [1, 3, 1, 3, 1, 3] }).port, request, 'NOT_QUOTABLE');
   for (const bad of [{ buyer: '0x1' }, { ticker: 'nvda' }, { direction: 'sideways' }, { levelE8: '0' }, { levelE8: (1n << 64n).toString() },
     { payoutAtoms: '01' }, { horizonSeconds: '86401' }, { horizonSeconds: '-5' }]) {
     await reject(reads().port, { ...request, ...bad }, 'INVALID_REQUEST');
@@ -58,5 +59,6 @@ test('refuses stale prices, flat history, touched windows and malformed requests
 test('an upward cover respects recorded highs', async () => {
   const up = { ...request, direction: 'up', levelE8: '11000000000' };
   assert.ok((await quoter(reads({ posts: 2n, low: 9_900_000_000n, high: 10_999_999_999n }).port).quote(up)).signature);
-  await assert.rejects(quoter(reads({ posts: 2n, low: 9_900_000_000n, high: 11_000_000_000n }).port).quote(up));
+  await assert.rejects(quoter(reads({ posts: 2n, low: 9_900_000_000n, high: 11_000_000_000n }).port).quote(up),
+    (error: unknown) => error instanceof StockCoverQuoteError && error.code === 'ALREADY_TOUCHED');
 });
