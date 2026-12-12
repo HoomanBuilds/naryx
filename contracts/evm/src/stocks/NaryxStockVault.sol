@@ -13,8 +13,8 @@ import {NaryxPriceRelay} from "./NaryxPriceRelay.sol";
 import {NaryxStockIssuer} from "./NaryxStockIssuer.sol";
 import {StocksChain} from "./StocksChain.sol";
 
-/// @notice Earn vault for one symbol. Holders deposit the symbol's stock token for non-transferable USD shares at
-/// NAV. NAV = tokens at the fresh mark (rounded down) + USDC buffer + USDC locked for covers + the hedge's current
+/// @notice Earn vault for one symbol. Holders deposit the symbol's stock token for non-transferable shares at NAV
+/// (an empty vault mints 1e6 shares per USD atom). NAV = tokens at the fresh mark (rounded down) + USDC buffer + USDC locked for covers + the hedge's current
 /// close value + outstanding margin loans at face. Every share mint, share burn and payout rounds in the vault's
 /// favor, so NAV per share never falls through rounding (I6). The vault underwrites touch covers for its symbol out
 /// of the buffer, runs a keeper-managed short hedge on the isolated perp, and lends perp margin against pledged
@@ -30,6 +30,11 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
     uint256 private constant BPS = 10_000;
     /// tokens (1e18) * priceE8 (1e8) / VALUE_SCALE = USDC atoms (1e6).
     uint256 private constant VALUE_SCALE = 1e20;
+    /// Virtual shares and assets (an ERC4626-style decimals offset of 6). Shares mint against NAV + 1 and
+    /// totalShares + 1e6, so a donation to an empty or dust vault mostly accrues to the virtual shares and cannot
+    /// round a later depositor down to zero. Claims use NAV / (totalShares + 1e6); the virtual part is unclaimable.
+    uint256 public constant VIRTUAL_SHARES = 1e6;
+    uint256 public constant VIRTUAL_ASSETS = 1;
 
     struct Loan {
         address borrower;
@@ -201,12 +206,7 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
         _syncHedge();
         Nav memory current = navBreakdown();
         uint256 value = Math.mulDiv(tokenAmount, current.markE8, VALUE_SCALE);
-        if (totalShares == 0) {
-            shares = value;
-        } else {
-            if (current.total == 0) revert InsufficientLiquidity();
-            shares = Math.mulDiv(value, totalShares, current.total);
-        }
+        shares = Math.mulDiv(value, totalShares + VIRTUAL_SHARES, current.total + VIRTUAL_ASSETS);
         if (shares == 0 || shares < minShares) revert Slippage(shares, minShares);
         if (current.total + value > depositCapAtoms) {
             revert DepositCapExceeded(current.total + value, depositCapAtoms);
@@ -236,7 +236,7 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
         if (shares == 0 || shares > available) revert InsufficientShares(available, shares);
         _syncHedge();
         Nav memory current = navBreakdown();
-        uint256 value = Math.mulDiv(shares, current.total, totalShares);
+        uint256 value = Math.mulDiv(shares, current.total, totalShares + VIRTUAL_SHARES);
         (tokensOut, usdcOut) = _withdrawalSplit(shares, value, current.markE8);
         uint256 delivered = Math.mulDiv(tokensOut, current.markE8, VALUE_SCALE) + usdcOut;
         if (delivered < minValue) revert Slippage(delivered, minValue);
@@ -335,7 +335,8 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
         uint256 available = sharesOf[msg.sender] - pledgedOf[msg.sender];
         if (pledgedShares == 0 || pledgedShares > available) revert InsufficientShares(available, pledgedShares);
         _syncHedge();
-        uint256 maxLoan = Math.mulDiv(Math.mulDiv(pledgedShares, navBreakdown().total, totalShares), ltvBps, BPS);
+        uint256 maxLoan =
+            Math.mulDiv(Math.mulDiv(pledgedShares, navBreakdown().total, totalShares + VIRTUAL_SHARES), ltvBps, BPS);
         (uint256 margin, uint256 principal) = _marginFor(maxLoan, leverageBps);
         _spendBuffer(principal);
         loansOutstandingAtoms += principal;
@@ -388,8 +389,7 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
 
     /// @notice A holder's redeemable value at NAV, rounded down.
     function claimOf(address holder) external view returns (uint256) {
-        if (totalShares == 0) return 0;
-        return Math.mulDiv(sharesOf[holder], navBreakdown().total, totalShares);
+        return Math.mulDiv(sharesOf[holder], navBreakdown().total, totalShares + VIRTUAL_SHARES);
     }
 
     function getLoan(uint256 loanId) external view returns (Loan memory) {
@@ -401,7 +401,7 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
         view
         returns (uint256 tokensOut, uint256 usdcOut)
     {
-        tokensOut = Math.mulDiv(tokensHeld, shares, totalShares);
+        tokensOut = Math.mulDiv(tokensHeld, shares, totalShares + VIRTUAL_SHARES);
         uint256 tokenValueUp = Math.mulDiv(tokensOut, markE8, VALUE_SCALE, Math.Rounding.Ceil);
         if (tokenValueUp > value) {
             tokensOut = Math.mulDiv(value, VALUE_SCALE, markE8);
@@ -454,10 +454,10 @@ contract NaryxStockVault is IUnderwriter, Ownable2Step, ReentrancyGuard {
         private
         returns (uint256 burned, uint256 badDebt)
     {
-        burned = Math.mulDiv(shortfall, totalShares, navFace, Math.Rounding.Ceil);
+        burned = Math.mulDiv(shortfall, totalShares + VIRTUAL_SHARES, navFace, Math.Rounding.Ceil);
         if (burned > pledged) {
             burned = pledged;
-            badDebt = shortfall - Math.mulDiv(pledged, navFace, totalShares);
+            badDebt = shortfall - Math.mulDiv(pledged, navFace, totalShares + VIRTUAL_SHARES);
             badDebtAtoms += badDebt;
         }
         sharesOf[borrower] -= burned;

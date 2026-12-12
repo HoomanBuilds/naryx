@@ -143,8 +143,7 @@ contract VaultHandler is Test {
 
     function _assertPerShareNotDown(uint256 navBefore, uint256 sharesBefore) internal view {
         (uint256 navAfter, uint256 sharesAfter) = _state();
-        if (sharesBefore == 0 || sharesAfter == 0) return;
-        assertGe(navAfter * sharesBefore, navBefore * sharesAfter, "NAV per share fell");
+        assertGe(navAfter * (sharesBefore + 1e6), navBefore * (sharesAfter + 1e6), "NAV per share fell");
     }
 }
 
@@ -172,10 +171,8 @@ contract NaryxStockVaultInvariantTest is VaultFixture {
         }
         assertEq(shares, vault.totalShares());
         uint256 nav = vault.nav();
-        if (shares > 0) {
-            assertLe(claims, nav);
-            assertLt(nav - claims, 3);
-        }
+        assertLe(claims, nav);
+        assertLe(nav - claims, nav * 1e6 / (shares + 1e6) + 3);
         assertEq(usdc.balanceOf(address(vault)), vault.bufferAtoms() + vault.lockedAtoms());
         assertEq(nvda.balanceOf(address(vault)), vault.tokensHeld());
         uint256 locks;
