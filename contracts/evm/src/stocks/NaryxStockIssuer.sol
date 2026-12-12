@@ -122,9 +122,9 @@ contract NaryxStockIssuer is Ownable2Step, ReentrancyGuard {
     }
 
     function setCaps(bytes32 symbol, uint256 walletCapAtoms, uint256 notionalCapAtoms) external onlyOwner {
-        Listing storage listing = _listing(symbol);
-        listing.walletCapAtoms = walletCapAtoms;
-        listing.notionalCapAtoms = notionalCapAtoms;
+        Listing storage entry = _listing(symbol);
+        entry.walletCapAtoms = walletCapAtoms;
+        entry.notionalCapAtoms = notionalCapAtoms;
         emit CapsSet(symbol, walletCapAtoms, notionalCapAtoms);
     }
 
@@ -153,7 +153,7 @@ contract NaryxStockIssuer is Ownable2Step, ReentrancyGuard {
         nonReentrant
         returns (uint256 tokensOut)
     {
-        Listing storage listing = _listing(symbol);
+        Listing storage entry = _listing(symbol);
         if (recipient == address(0)) revert InvalidAddress();
         uint256 markE8;
         uint256 spreadBps;
@@ -162,16 +162,16 @@ contract NaryxStockIssuer is Ownable2Step, ReentrancyGuard {
         if (tokensOut < minTokensOut) revert Slippage(tokensOut, minTokensOut);
 
         uint256 netBought = netBoughtAtoms[symbol][msg.sender] + usdcIn;
-        if (netBought > listing.walletCapAtoms) revert WalletCapExceeded(netBought, listing.walletCapAtoms);
+        if (netBought > entry.walletCapAtoms) revert WalletCapExceeded(netBought, entry.walletCapAtoms);
         netBoughtAtoms[symbol][msg.sender] = netBought;
 
         usdc.safeTransferFrom(msg.sender, address(this), usdcIn);
-        listing.reserveAtoms += usdcIn;
-        listing.token.mint(recipient, tokensOut);
+        entry.reserveAtoms += usdcIn;
+        entry.token.mint(recipient, tokensOut);
 
-        uint256 required = _valueUp(listing.token.totalSupply(), markE8);
-        if (required > listing.notionalCapAtoms) revert NotionalCapExceeded(required, listing.notionalCapAtoms);
-        if (listing.reserveAtoms < required) revert Undercollateralized(listing.reserveAtoms, required);
+        uint256 required = _valueUp(entry.token.totalSupply(), markE8);
+        if (required > entry.notionalCapAtoms) revert NotionalCapExceeded(required, entry.notionalCapAtoms);
+        if (entry.reserveAtoms < required) revert Undercollateralized(entry.reserveAtoms, required);
         emit Bought(symbol, msg.sender, recipient, usdcIn, tokensOut, markE8, spreadBps);
     }
 
@@ -180,17 +180,17 @@ contract NaryxStockIssuer is Ownable2Step, ReentrancyGuard {
         nonReentrant
         returns (uint256 usdcOut)
     {
-        Listing storage listing = _listing(symbol);
+        Listing storage entry = _listing(symbol);
         if (recipient == address(0)) revert InvalidAddress();
         uint256 markE8;
         uint256 spreadBps;
         (usdcOut, markE8, spreadBps) = quoteSell(symbol, tokensIn);
         if (usdcOut == 0) revert ZeroAmount();
         if (usdcOut < minUsdcOut) revert Slippage(usdcOut, minUsdcOut);
-        if (listing.reserveAtoms < usdcOut) revert InsufficientReserve(listing.reserveAtoms, usdcOut);
+        if (entry.reserveAtoms < usdcOut) revert InsufficientReserve(entry.reserveAtoms, usdcOut);
 
-        listing.token.burn(msg.sender, tokensIn);
-        listing.reserveAtoms -= usdcOut;
+        entry.token.burn(msg.sender, tokensIn);
+        entry.reserveAtoms -= usdcOut;
         uint256 netBought = netBoughtAtoms[symbol][msg.sender];
         netBoughtAtoms[symbol][msg.sender] = netBought > usdcOut ? netBought - usdcOut : 0;
         usdc.safeTransfer(recipient, usdcOut);
@@ -199,9 +199,9 @@ contract NaryxStockIssuer is Ownable2Step, ReentrancyGuard {
 
     function fundReserve(bytes32 symbol, uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
-        Listing storage listing = _listing(symbol);
+        Listing storage entry = _listing(symbol);
         usdc.safeTransferFrom(msg.sender, address(this), amount);
-        listing.reserveAtoms += amount;
+        entry.reserveAtoms += amount;
         emit ReserveFunded(symbol, msg.sender, amount);
     }
 
