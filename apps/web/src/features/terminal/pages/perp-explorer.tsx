@@ -11,7 +11,7 @@ import styles from "./market-workspace.module.css";
 
 const FIXED_LEVELS = 8;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
-const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", notation: "compact", maximumFractionDigits: 2 });
 
 function amount(value: string | null | undefined, format: (n: number) => string): string {
   const parsed = value === null || value === undefined ? NaN : Number(value);
