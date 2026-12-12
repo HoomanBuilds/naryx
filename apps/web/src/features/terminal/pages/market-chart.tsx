@@ -2,114 +2,95 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkspacePerpCandle } from "@naryx/sdk";
-import { AreaSeries, CandlestickSeries, ColorType, createChart, CrosshairMode, LineSeries, LineStyle, type IChartApi, type UTCTimestamp } from "lightweight-charts";
-import { CHART_COLORS } from "../pro/chart-colors";
-import styles from "./market-chart.module.css";
+import { CHART_INTERVALS, type Candle, type ChartInterval } from "../market-feed";
+import { PriceChart, REFERENCE_INTERVAL_SETTING, REFERENCE_INTERVALS } from "../pro/price-chart";
+import { usePersistedSetting } from "../persisted-setting";
+import { PHOENIX_PUBLIC_API } from "./phoenix-market-panel";
+import { useMarketWorkspace } from "./use-market-workspace";
+import styles from "../pro/pro.module.css";
 
-type Bar = { time: UTCTimestamp; open: number; high: number; low: number; close: number };
-const FRAMES = [["1H", 1], ["4H", 4], ["1D", 24]] as const;
-const STYLES = ["Candles", "Line", "Area"] as const;
-const HOUR = 3_600;
+type PhoenixBar = { time: number; isFinal: boolean; volume?: number; open: number; high: number; low: number; close: number };
 
-function aggregate(candles: readonly WorkspacePerpCandle[], hours: number): Bar[] {
-  const buckets = new Map<number, Bar>();
+function aggregate(candles: readonly WorkspacePerpCandle[], interval: ChartInterval, volumeByTime: ReadonlyMap<number, number>): Candle[] {
+  const seconds = CHART_INTERVALS.find((entry) => entry.id === interval)?.seconds ?? 3_600;
+  const buckets = new Map<number, Candle>();
   for (const candle of [...candles].sort((a, b) => a.startsAtMs - b.startsAtMs)) {
     const open = Number(candle.open), high = Number(candle.high), low = Number(candle.low), close = Number(candle.close);
     if (![open, high, low, close].every(Number.isFinite)) continue;
-    const start = Math.floor(candle.startsAtMs / 1_000 / (hours * HOUR)) * hours * HOUR;
-    const bar = buckets.get(start);
-    if (bar) { bar.high = Math.max(bar.high, high); bar.low = Math.min(bar.low, low); bar.close = close; }
-    else buckets.set(start, { time: start as UTCTimestamp, open, high, low, close });
+    const time = Math.floor(candle.startsAtMs / 1_000 / seconds) * seconds;
+    const previous = buckets.get(time);
+    const volume = volumeByTime.get(candle.startsAtMs) ?? NaN;
+    buckets.set(time, previous
+      ? { ...previous, high: Math.max(previous.high, high), low: Math.min(previous.low, low), close, volume: previous.volume + volume }
+      : { time, open, high, low, close, volume });
   }
   return [...buckets.values()];
 }
 
-function movingAverage(bars: readonly Bar[], length: number) {
-  return bars.slice(length - 1).map((bar, index) => ({
-    time: bar.time, value: bars.slice(index, index + length).reduce((sum, item) => sum + item.close, 0) / length,
-  }));
-}
-
-const figure = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: value < 10 ? 5 : 2 });
-
-export function MarketChart({ candles, source }: { candles: readonly WorkspacePerpCandle[]; source?: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  const chart = useRef<IChartApi | null>(null);
-  const [frame, setFrame] = useState<number>(1);
-  const [kind, setKind] = useState<(typeof STYLES)[number]>("Candles");
-  const [average, setAverage] = useState(true);
-  const bars = useMemo(() => aggregate(candles, frame), [candles, frame]);
-  const [hover, setHover] = useState<Bar | null>(null);
-  const shown = hover ?? bars.at(-1) ?? null;
-  const previous = shown ? bars[bars.findIndex((bar) => bar.time === shown.time) - 1] : undefined;
-  const move = shown ? shown.close - (previous?.close ?? shown.open) : 0;
-  const movePct = shown ? move / (previous?.close ?? shown.open) * 100 : 0;
-
+export function MarketChart({ candles, source = "Phoenix", title, symbol }: {
+  candles: readonly WorkspacePerpCandle[];
+  source?: string;
+  title: string;
+  symbol: string;
+}) {
+  const panel = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
-    if (!host.current) return;
-    const api = createChart(host.current, {
-      autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: CHART_COLORS.background }, textColor: CHART_COLORS.text, fontSize: 11, attributionLogo: false },
-      localization: { priceFormatter: figure },
-      grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: CHART_COLORS.crosshair, labelBackgroundColor: CHART_COLORS.label, style: LineStyle.Dashed },
-        horzLine: { color: CHART_COLORS.crosshair, labelBackgroundColor: CHART_COLORS.label, style: LineStyle.Dashed } },
-      rightPriceScale: { borderColor: CHART_COLORS.border, scaleMargins: { top: 0.12, bottom: 0.08 } },
-      timeScale: { borderColor: CHART_COLORS.border, timeVisible: true, secondsVisible: false, rightOffset: 6 },
-    });
-    chart.current = api;
-    return () => { chart.current = null; api.remove(); };
+    const update = () => setFullscreen(document.fullscreenElement === panel.current);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
   }, []);
-
-  useEffect(() => {
-    const api = chart.current;
-    if (!api || !bars.length) return;
-    const last = bars.at(-1)!;
-    const tone = last.close >= last.open ? CHART_COLORS.up : CHART_COLORS.down;
-    const main = kind === "Candles"
-      ? api.addSeries(CandlestickSeries, { upColor: CHART_COLORS.up, downColor: CHART_COLORS.down, wickUpColor: CHART_COLORS.up, wickDownColor: CHART_COLORS.down, borderVisible: false })
-      : kind === "Line"
-        ? api.addSeries(LineSeries, { color: CHART_COLORS.priceLine, lineWidth: 2 })
-        : api.addSeries(AreaSeries, { lineColor: CHART_COLORS.priceLine, topColor: "rgba(165, 165, 173, 0.18)", bottomColor: "rgba(165, 165, 173, 0)", lineWidth: 2 });
-    main.applyOptions({ priceLineColor: tone, priceLineStyle: LineStyle.Dotted });
-    if (kind === "Candles") main.setData(bars);
-    else main.setData(bars.map((bar) => ({ time: bar.time, value: bar.close })));
-    const ma = average && bars.length > 20 ? api.addSeries(LineSeries, { color: CHART_COLORS.ma20, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }) : null;
-    ma?.setData(movingAverage(bars, 20));
-    api.timeScale().fitContent();
-    const onMove = (param: { time?: unknown; seriesData: Map<unknown, unknown> }) => {
-      const time = param.time as UTCTimestamp | undefined;
-      setHover(time === undefined ? null : bars.find((bar) => bar.time === time) ?? null);
+  const [interval] = usePersistedSetting<ChartInterval>(REFERENCE_INTERVAL_SETTING.key, REFERENCE_INTERVAL_SETTING.fallback,
+    REFERENCE_INTERVALS.map((entry) => entry.id));
+  const intraday = interval === "5m" || interval === "15m";
+  const end = candles.at(-1)?.closesAtMs;
+  const first = intraday && end !== undefined ? end - (interval === "5m" ? 12 : 48) * 3_600_000 : candles[0]?.startsAtMs;
+  const path = first !== undefined && end !== undefined ? `/v1/candles_v2/${encodeURIComponent(symbol)}?${new URLSearchParams({
+    timeframe: intraday ? interval : "1h", from: String(first), to: String(end), includePartial: "false", limit: "200",
+  })}` : null;
+  const bars = useMarketWorkspace<{ bars?: PhoenixBar[] }>(PHOENIX_PUBLIC_API, path, 120_000);
+  const observed = useMemo(() => {
+    const rows = new Map<number, Candle>();
+    if (!Array.isArray(bars.data?.bars)) return rows;
+    for (const bar of bars.data.bars) {
+      if (bar?.isFinal !== true || !Number.isSafeInteger(bar.time) || bar.time <= 0
+        || ![bar.open, bar.high, bar.low, bar.close].every((value) => Number.isFinite(value) && value > 0)
+        || bar.low > Math.min(bar.open, bar.close) || bar.high < Math.max(bar.open, bar.close)) continue;
+      const volume = typeof bar.volume === "number" && Number.isFinite(bar.volume) && bar.volume >= 0 ? bar.volume : NaN;
+      rows.set(bar.time, { time: bar.time / 1_000, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume });
+    }
+    return rows;
+  }, [bars.data]);
+  const feed = useMemo(() => {
+    const volumeByTime = new Map([...observed].map(([time, bar]) => [time, bar.volume]));
+    const intradayBars = [...observed.values()].sort((a, b) => a.time - b.time);
+    return {
+      label: "REFERENCE" as const,
+      sourceNote: source,
+      candles: (_series: unknown, frame: ChartInterval) => frame === "5m" || frame === "15m"
+        ? (interval === frame ? intradayBars : []) : aggregate(candles, frame, intraday ? new Map() : volumeByTime),
+      seriesMeta: () => ({
+        title,
+        unit: "USD",
+        precision: Number(candles.at(-1)?.close) < 10 ? 5 : 2,
+        volume: intraday ? intradayBars.some((bar) => Number.isFinite(bar.volume))
+          : candles.some((candle) => Number.isFinite(volumeByTime.get(candle.startsAtMs))),
+        empty: intraday ? { title: bars.loading ? "Loading Phoenix candles" : "No finalized candles", detail: bars.error ?? "" } : undefined,
+      }),
     };
-    api.subscribeCrosshairMove(onMove);
-    return () => {
-      if (chart.current !== api) return;
-      api.unsubscribeCrosshairMove(onMove); api.removeSeries(main); if (ma) api.removeSeries(ma);
-    };
-  }, [bars, kind, average]);
+  }, [candles, source, title, interval, intraday, observed, bars.loading, bars.error]);
 
-  return <div className={styles.wrap}>
-    <div className={styles.toolbar}>
-      <div className={styles.group} role="group" aria-label="Timeframe">
-        {FRAMES.map(([label, hours]) => <button key={label} type="button" aria-pressed={frame === hours} onClick={() => setFrame(hours)}>{label}</button>)}
-      </div>
-      <span className={styles.divider} />
-      <div className={styles.group} role="group" aria-label="Chart style">
-        {STYLES.map((label) => <button key={label} type="button" aria-pressed={kind === label} onClick={() => setKind(label)}>{label}</button>)}
-      </div>
-      <span className={styles.divider} />
-      <button type="button" className={styles.toggle} aria-pressed={average} onClick={() => setAverage(!average)}>MA 20</button>
-      {source ? <span className={styles.source}>{source}</span> : null}
+  return <section className={styles.chartPanel} ref={panel} aria-label={title}>
+    <div className={styles.referenceChartHead}>
+      <span>Price chart</span>
+      <button type="button" className={styles.iconButton} aria-label="Toggle full screen" aria-pressed={fullscreen}
+        title={fullscreen ? "Exit full screen" : "Full screen"} onClick={() => {
+          if (document.fullscreenElement === panel.current) void document.exitFullscreen().catch(() => undefined);
+          else void panel.current?.requestFullscreen?.().catch(() => undefined);
+        }}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M13.5 10v3.5H10M10 2.5h3.5V6M6 13.5H2.5V10" /></svg>
+      </button>
     </div>
-    <div className={styles.canvas}>
-      {shown ? <div className={styles.legend} aria-live="off">
-        <span>{new Date(shown.time * 1_000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-        <span>O <b>{figure(shown.open)}</b></span><span>H <b>{figure(shown.high)}</b></span>
-        <span>L <b>{figure(shown.low)}</b></span><span>C <b>{figure(shown.close)}</b></span>
-        <b className={move >= 0 ? styles.up : styles.down}>{move >= 0 ? "+" : ""}{figure(move)} ({movePct >= 0 ? "+" : ""}{movePct.toFixed(2)}%)</b>
-        {average && bars.length > 20 ? <span className={styles.ma}>MA 20</span> : null}
-      </div> : null}
-      <div ref={host} className={styles.host} aria-label="Market price history" />
-    </div>
-  </div>;
+    <PriceChart feed={feed} reference={intraday ? "Phoenix candles" : source} />
+  </section>;
 }

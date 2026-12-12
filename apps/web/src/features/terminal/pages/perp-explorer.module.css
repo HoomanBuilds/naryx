@@ -1,8 +1,8 @@
 .grid {
   display: grid;
   grid-template-areas: "bar side risk" "chart side risk";
-  grid-template-columns: minmax(0, 1fr) 280px 320px;
-  grid-template-rows: auto minmax(560px, calc(100dvh - 250px));
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 17vw) minmax(294px, 18vw);
+  grid-template-rows: auto clamp(470px, calc(100dvh - 244px), 940px);
   border-block-end: 1px solid var(--line-soft);
 }
 
@@ -39,7 +39,7 @@
 .rowName strong { color: var(--text-primary); font-size: 12px; font-weight: 600; }
 .rowName small { overflow: hidden; color: var(--text-faint); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 
-.bar { grid-area: bar; display: flex; align-items: center; gap: 12px 24px; padding: 12px 16px; flex-wrap: wrap; border-block-end: 1px solid var(--line-soft); }
+.bar { grid-area: bar; display: flex; align-items: center; gap: 8px 18px; padding: 9px 14px; flex-wrap: wrap; min-height: 60px; border-block-end: 1px solid var(--line-soft); }
 .picker { position: relative; }
 .identity {
   display: flex; align-items: center; gap: 10px; margin: -6px -8px; padding: 6px 8px; border: 0; border-radius: var(--radius-small);
@@ -49,25 +49,55 @@
 .identity > span { display: grid; }
 .identity strong { color: var(--text-primary); font-size: 15px; font-weight: 600; }
 .identity span { color: var(--text-dim); font-size: 12px; }
-.price { display: flex; align-items: baseline; gap: 8px; padding-right: 24px; border-right: 1px solid var(--line-soft); }
-.price strong { color: var(--text-primary); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 20px; font-weight: 500; }
-.price span { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 17px; margin: 0; }
 .facts div { display: grid; gap: 3px; }
 .facts dt { color: var(--text-faint); font-size: 11px; }
 .facts dd { margin: 0; color: var(--text-secondary); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; }
 
-.panelHead { display: flex; justify-content: space-between; align-items: center; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); color: var(--text-primary); font-size: 13px; font-weight: 600; }
-.panelHead span:last-child { color: var(--text-dim); font-size: 11px; font-weight: 400; }
+.panelHead { display: flex; justify-content: space-between; align-items: center; height: 38px; padding: 0 6px; border-bottom: 1px solid var(--line-soft); color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.panelHead > span { color: var(--text-dim); font-size: 11px; font-weight: 400; }
 
 .chart { grid-area: chart; display: flex; flex-direction: column; overflow: hidden; }
 
 .side { grid-area: side; display: flex; flex-direction: column; overflow: hidden; border-inline-start: 1px solid var(--line-soft); }
-.side > table { flex: none; }
+.marketPanel { display: flex; min-height: 0; height: 100%; flex-direction: column; }
+.panelHead, .bookControls { flex: none; }
+.bookControls {
+  display: flex;
+  min-height: 34px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+  border-block-end: 1px solid var(--line-soft);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.panelButtons { display: flex; gap: 2px; }
+.panelButtons button {
+  min-height: 27px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  padding-inline: 7px;
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+.panelButtons button:hover { color: var(--text-primary); }
+.panelButtons button[aria-pressed="true"] {
+  border-color: var(--line-strong);
+  background: var(--control-selected);
+  color: var(--text-primary);
+}
+.panelButtons button:focus-visible { outline: 1px solid var(--yellow); outline-offset: 1px; }
+.bookScroll { flex: 1; min-height: 0; overflow: auto; container-type: size; }
+.facts .mark { color: var(--text-primary); font-weight: 600; }
+.facts .up { color: var(--up); }
+.facts .down { color: var(--down); }
 .book { width: 100%; border-collapse: collapse; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
-.book th { height: 28px; padding: 0 14px; color: var(--text-faint); font-family: var(--font-geist-sans), sans-serif; font-size: 11px; font-weight: 400; text-align: right; }
+.book th { position: sticky; inset-block-start: 0; height: 28px; padding: 0 8px; background: var(--canvas); color: var(--text-faint); font-family: var(--font-geist-sans), sans-serif; font-size: 11px; font-weight: 400; text-align: right; }
 .book th:first-child, .book td:first-child { text-align: left; }
-.book td { height: 22px; padding: 0 14px; color: var(--text-secondary); text-align: right; }
+.book td { height: clamp(21px, calc((100cqh - 58px) / 24), 34px); padding: 0 8px; color: var(--text-secondary); text-align: right; }
 .askRow, .bidRow { background-repeat: no-repeat; background-position: right; }
 .askRow { background-image: linear-gradient(color-mix(in srgb, var(--down) 12%, transparent), color-mix(in srgb, var(--down) 12%, transparent)); }
 .bidRow { background-image: linear-gradient(color-mix(in srgb, var(--up) 12%, transparent), color-mix(in srgb, var(--up) 12%, transparent)); }
@@ -76,12 +106,13 @@
 .spreadRow td { height: 30px; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); color: var(--text-dim); font-size: 11px; }
 .risk { grid-area: risk; overflow-y: auto; border-inline-start: 1px solid var(--line-soft); }
 
-@media (max-width: 1280px) {
+@media (max-width: 1080px) {
   .side { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
-  .grid { grid-template-areas: "bar bar" "chart risk" "side risk"; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(480px, 60dvh) auto; }
+  .grid { grid-template-areas: "bar bar" "chart risk" "side risk"; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(430px, 58dvh) 440px; }
 }
 @media (max-width: 760px) {
   .risk { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
   .grid { grid-template-areas: "bar" "chart" "risk" "side"; grid-template-columns: 1fr; grid-template-rows: auto 420px auto auto; }
+  .grid .side { min-height: 390px; height: 390px; }
   .list { width: calc(100vw - 32px); }
 }

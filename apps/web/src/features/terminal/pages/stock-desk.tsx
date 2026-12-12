@@ -36,6 +36,7 @@ import {
 import { usePublicClient } from "wagmi";
 import { useTerminal } from "../shell/terminal-context";
 import { MarketChart } from "./market-chart";
+import { PhoenixMarketPanel } from "./phoenix-market-panel";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./stock-desk.module.css";
 
@@ -295,32 +296,37 @@ function DeskBody({ deployment, ticker, market, watchlist }: { deployment: Stock
             : busy ? { label: `${busy}: confirm in wallet` } : null;
 
   return <div className={styles.grid}>
-    {watchlist}
     <header className={styles.bar}>
-      <div className={styles.identity}>
-        <InstrumentLogo symbol={ticker} url={market.perp?.iconUrl ?? null} size={28} />
-        <div>
-          <h3 className={styles.name}>{ticker} <span>{name}</span></h3>
-          <p className={styles.meta}>{ticker}t on {EVM_CHAINS.stocks.name}{market.stats ? <span className={styles.session} data-open={market.stats.session.externalPrice || undefined}>{market.stats.session.label}</span> : null}</p>
-        </div>
-      </div>
-      <div className={styles.quote}>
-        <span className={styles.bigPrice}>{data && data.markE8 > ZERO ? price(data.markE8) : "-"}</span>
-        <span className={change === null ? styles.flat : change >= 0 ? styles.up : styles.down}>{change === null ? "-" : percent(change)}</span>
-      </div>
+      <details className={styles.instrumentPicker} onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}>
+        <summary className={styles.identity} aria-label={`${ticker}, select instrument`}>
+          <InstrumentLogo symbol={ticker} url={market.perp?.iconUrl ?? null} size={28} />
+          <span><strong className={styles.name}>{ticker} <span>{name}</span></strong>
+            <span className={styles.meta}>{ticker}t · {EVM_CHAINS.stocks.name}</span>
+          </span>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+        </summary>
+        {watchlist}
+      </details>
       <dl className={styles.facts}>
+        <Fact label="Mark">{data && data.markE8 > ZERO ? price(data.markE8) : "-"}</Fact>
+        <Fact label="24h change"><span className={change === null ? styles.flat : change >= 0 ? styles.up : styles.down}>{change === null ? "-" : percent(change)}</span></Fact>
         <Fact label="Price age">{age === null ? "-" : age < 60 ? `${age}s` : `${Math.floor(age / 60)}m`}</Fact>
         <Fact label="Spot spread">{data ? `${(Number(data.spread) / 100).toFixed(2)}%` : "-"}</Fact>
         <Fact label="Max leverage">{data?.market.listed ? `${data.market.config.maxLeverageBps / 10_000}x` : "-"}</Fact>
         <Fact label="24h volume">{market.stats ? compact(Number(market.stats.dayVolumeUsd)) : "-"}</Fact>
-        <Fact label="Volatility">{volatility ? `${(volatility * 100).toFixed(1)}%` : "-"}</Fact>
+        <Fact label="Session">{market.stats?.session.label ?? "-"}</Fact>
       </dl>
     </header>
     <section className={styles.chart} aria-label={`${ticker} price chart`}>
       {data && !fresh ? <p className={styles.alert} role="alert">Trading in {ticker} resumes when the relay posts a fresh price
         ({age === null ? "no price yet" : `last one ${age}s ago, limit ${data.market.config.maxPriceAgeSeconds}s`}).</p> : null}
-      {candles.length ? <MarketChart candles={candles} source="Phoenix reference" /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
+      {candles.length ? <MarketChart key={ticker} symbol={ticker} title={`${ticker} price reference`} candles={candles} source="Phoenix reference" /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
     </section>
+    <div className={styles.marketActivity}><PhoenixMarketPanel key={ticker} book={context.data?.book ?? null} symbol={ticker} reference /></div>
       <section className={styles.bottom} aria-label="Your trades">
         <div className={styles.bookTabs} role="tablist">
           <button type="button" role="tab" aria-selected={book === "positions"} onClick={() => setBook("positions")}>Positions <span>{data?.positions.filter((p) => p.status === 1).length ?? 0}</span></button>
@@ -505,6 +511,8 @@ function PerpTicket({ ticker, data, mark, volatility, gate, onOpen }: {
   }, [refund, liquidation, volatility, markE8, marginAtoms, horizon]);
   const leverageError = lev === ZERO || lev < BPS ? "Leverage starts at 1x." : lev > BigInt(Math.round(maxLeverage * 10_000)) ? `Up to ${maxLeverage}x on ${ticker}.` : null;
   const marginError = !AMOUNT.test(margin) || marginAtoms === ZERO ? "Enter an amount." : data && marginAtoms > data.usdcBalance ? `You have ${usd(data.usdcBalance)}.` : null;
+  const uncovered = refund ? premium?.atoms ?? null : marginAtoms;
+  const loss = liquidation !== null && uncovered !== null ? fee + uncovered : null;
   const move = liquidation !== null && markE8 > ZERO ? Number((liquidation - markE8) * BigInt(10_000) / markE8) / 100 : null;
   return <div className={styles.form}>
     <div className={styles.sides} role="group" aria-label="Direction">

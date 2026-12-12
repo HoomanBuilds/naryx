@@ -13,6 +13,7 @@ import { useEvmWallet } from "@/features/wallet/evm-wallet";
 import { useWalletModal } from "@/features/wallet/wallet-modal";
 import { AssetIcon } from "@/features/brand/chain-icons";
 import { MarketChart } from "./market-chart";
+import { PhoenixMarketPanel } from "./phoenix-market-panel";
 import { useTerminal } from "../shell/terminal-context";
 import { useMarketWorkspace } from "./use-market-workspace";
 import spot from "./testnet-spot.module.css";
@@ -88,22 +89,22 @@ export function TestnetSpot() {
     <header className={spot.bar}>
       <div className={spot.pair}>
         <AssetIcon symbol="ETH" size={28} />
-        <div><h2 id="spot-title">WETH / {market.quote.symbol}</h2><span>Testnet spot</span></div>
+        <div><h2 id="spot-title" title={market.quote.symbol}>WETH / {domain === "base" ? "USDC" : market.quote.symbol}</h2><span>Testnet spot</span></div>
       </div>
-      <div className={spot.price}><strong>{Number.isFinite(close) ? close.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "-"}</strong>
-        {change === null ? null : <span className={change >= 0 ? spot.up : spot.down} title="24-hour ETH reference change">{change >= 0 ? "+" : ""}{change.toFixed(2)}%</span>}</div>
       <dl className={spot.facts}>
-        <div><dt>Reference</dt><dd>ETH perpetual close</dd></div>
+        <div><dt>ETH reference close</dt><dd>{Number.isFinite(close) ? close.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "-"}</dd></div>
+        <div><dt>Reference 24h change</dt><dd className={change === null ? undefined : change >= 0 ? spot.up : spot.down}>{change === null ? "-" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}</dd></div>
         <div><dt>Pool fee</dt><dd>{market.fee / 10_000}%</dd></div>
-        <div><dt>Network</dt><dd>{NETWORKS[domain]}</dd></div>
         <div><dt>Pool</dt><dd><a href={`${EXPLORERS[domain]}/address/${market.pool.address}`} target="_blank" rel="noreferrer">{market.pool.address.slice(0, 6)}...{market.pool.address.slice(-4)}</a></dd></div>
       </dl>
     </header>
     <section className={spot.chart} aria-label="ETH reference price">
-      {candles.length ? <MarketChart candles={candles} source={feed?.source} />
+      {candles.length ? <MarketChart symbol="ETH" title="ETH perpetual reference" candles={candles} source={feed?.source} />
         : <p className={spot.empty}>{reference.loading ? "Loading ETH reference price" : "ETH reference price unavailable."}</p>}
     </section>
+    <div className={spot.marketActivity}><PhoenixMarketPanel book={reference.data?.book ?? null} symbol="ETH" reference /></div>
     <aside className={spot.ticket} aria-label="Swap">
+      <div className={spot.ticketHead}><h3>Swap</h3><span>{NETWORKS[domain]}</span></div>
       <SpotTicket key={`${owner ?? "none"}:${domain}`} client={client} owner={owner ?? null} domain={domain}
         setDomain={setDomain} draft={draft} setDraft={setDraft} />
     </aside>
@@ -227,8 +228,9 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
     if (!owner) modal.open("evm");
     else if (onNetwork && !quote && atoms > BigInt(0) && !locked) void run("quote");
   }}>
+    <div className={spot.formBody}>
     <div className={spot.sides} role="group" aria-label="Side">
-      {(["buy", "sell"] as const).map((value) => <button key={value} type="button" aria-pressed={side === value} disabled={locked}
+      {(["buy", "sell"] as const).map((value) => <button key={value} data-side={value} type="button" aria-pressed={side === value} disabled={locked}
         onClick={() => { if (value !== side) updateDraft({ side: value, size: value === "buy" ? "25" : "0.005" }); }}>{value === "buy" ? "Buy WETH" : "Sell WETH"}</button>)}
     </div>
     <div className={spot.chips} role="group" aria-label="Network">
@@ -251,6 +253,16 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
       <div><dt>Quote expires</dt><dd>{quote ? new Date(Number(quote.deadline) * 1_000).toLocaleTimeString() : "-"}</dd></div>
     </dl>
     {quote && !enough ? <p className={spot.note}>The wallet balance is unavailable or below the required input.</p> : null}
+    {pending ? <div className={spot.links}><button type="button" disabled={busy} onClick={() => void run("confirm")}>Check confirmation</button>
+      <a href={`${explorer}/tx/${pending.hash}`} target="_blank" rel="noreferrer">Pending transaction</a></div> : null}
+    {message ? <p className={spot.status} role="status">{message}</p> : null}
+    {result && resultAssets ? <div className={spot.status}>
+      {filled ? <p>Spent {formatUnits(filled.spent, resultAssets.input.decimals)} {resultAssets.input.symbol}, received {formatUnits(filled.received, resultAssets.output.decimals)} {resultAssets.output.symbol}. L2 execution gas {formatUnits(filled.gas, 18)} ETH</p> : null}
+      <a href={`${explorer}/tx/${result.hash}`} target="_blank" rel="noreferrer">View receipt</a>
+    </div> : null}
+    <p className={spot.note}><Link href="/portfolio#balances-title">Get test balances</Link></p>
+    </div>
+    <div className={spot.actionDock}>
     {!owner ? <button type="submit" className={spot.primary}>Connect EVM wallet</button>
       : !client ? <button type="button" className={spot.primary} disabled>{network} RPC unavailable</button>
       : pending ? <button type="button" className={spot.primary} disabled>Confirmation pending</button>
@@ -262,13 +274,6 @@ function SpotTicket({ client, owner, domain, setDomain, draft, setDraft }: {
         {wallet.awaitingWallet ? "Confirm in your wallet" : busy ? "Preparing transaction" : quote.approvalRequired ? `Approve ${input.symbol}` : side === "buy" ? "Swap to WETH" : "Swap WETH"}
       </button>
       : <button type="submit" className={spot.primary} disabled={locked || atoms === BigInt(0)}>{busy ? "Getting quote" : "Get quote"}</button>}
-    {pending ? <div className={spot.links}><button type="button" disabled={busy} onClick={() => void run("confirm")}>Check confirmation</button>
-      <a href={`${explorer}/tx/${pending.hash}`} target="_blank" rel="noreferrer">Pending transaction</a></div> : null}
-    {message ? <p className={spot.status} role="status">{message}</p> : null}
-    {result && resultAssets ? <div className={spot.status}>
-      {filled ? <p>Spent {formatUnits(filled.spent, resultAssets.input.decimals)} {resultAssets.input.symbol}, received {formatUnits(filled.received, resultAssets.output.decimals)} {resultAssets.output.symbol}. L2 execution gas {formatUnits(filled.gas, 18)} ETH</p> : null}
-      <a href={`${explorer}/tx/${result.hash}`} target="_blank" rel="noreferrer">View receipt</a>
-    </div> : null}
-    <p className={spot.note}>Test network pool. Network gas is separate. <Link href="/portfolio#balances-title">Get test balances</Link></p>
+    </div>
   </form>;
 }

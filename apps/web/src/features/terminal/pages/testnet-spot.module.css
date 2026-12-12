@@ -1,8 +1,8 @@
 .grid {
   display: grid;
-  grid-template-areas: "bar bar" "chart ticket";
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: auto minmax(560px, calc(100dvh - 250px));
+  grid-template-areas: "bar activity ticket" "chart activity ticket";
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 17vw) minmax(300px, 18vw);
+  grid-template-rows: auto clamp(470px, calc(100dvh - 244px), 940px);
   border-block-end: 1px solid var(--line-soft);
 }
 .grid > * { min-width: 0; min-height: 0; }
@@ -10,23 +10,33 @@
 .down { color: var(--down); }
 .empty { margin: 0; padding: 40px 16px; color: var(--text-dim); font-size: 12px; text-align: center; }
 
-.bar { grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 12px 16px; border-block-end: 1px solid var(--line-soft); }
+.bar { grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 60px; padding: 9px 14px; border-block-end: 1px solid var(--line-soft); }
 .pair { display: flex; align-items: center; gap: 10px; }
 .pair h2 { margin: 0; color: var(--text-primary); font-size: 15px; font-weight: 600; }
 .pair span { color: var(--text-dim); font-size: 12px; }
-.price { display: flex; align-items: baseline; gap: 8px; padding-right: 28px; border-right: 1px solid var(--line-soft); font-family: var(--font-geist-mono), ui-monospace, monospace; }
-.price strong { color: var(--text-primary); font-size: 20px; font-weight: 500; }
-.price span { font-size: 12px; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 17px; margin: 0; }
 .facts div { display: grid; gap: 3px; }
 .facts dt { color: var(--text-faint); font-size: 11px; }
 .facts dd { margin: 0; color: var(--text-secondary); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; }
 .facts a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 
 .chart { grid-area: chart; overflow: hidden; }
-.ticket { grid-area: ticket; border-inline-start: 1px solid var(--line-soft); }
+.marketActivity { grid-area: activity; border-inline-start: 1px solid var(--line-soft); }
+.ticket { display: flex; flex-direction: column; grid-area: ticket; border-inline-start: 1px solid var(--line-soft); }
 
-.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+.form { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
+.formBody { display: grid; overflow-y: auto; align-content: start; flex: 1 1 auto; gap: 10px; padding: 12px 14px; scrollbar-width: thin; }
+.actionDock { display: grid; flex: none; border-block-start: 1px solid var(--line-soft); padding: 10px 14px; }
+.sides button[data-side="buy"] {
+  --order-selection-border: color-mix(in srgb, var(--up) 56%, var(--field));
+  --order-selection-fill: color-mix(in srgb, var(--up) 24%, var(--field));
+  --order-selection-text: var(--up);
+}
+.sides button[data-side="sell"] {
+  --order-selection-border: color-mix(in srgb, var(--down) 56%, var(--field));
+  --order-selection-fill: color-mix(in srgb, var(--down) 24%, var(--field));
+  --order-selection-text: var(--down);
+}
 .sides { composes: sides from "./order-controls.module.css"; }
 .chips {
   composes: presets from "./order-controls.module.css";
@@ -52,7 +62,7 @@
 .summary dt { color: var(--text-dim); }
 .summary small { display: block; margin-top: 2px; }
 .summary dd { min-width: 0; overflow-wrap: anywhere; margin: 0; color: var(--text-primary); font-family: var(--font-geist-mono), ui-monospace, monospace; text-align: right; }
-.primary { height: 42px; margin-top: 4px; border: 0; border-radius: var(--radius); background: var(--yellow); color: var(--yellow-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.primary { height: 42px; border: 0; border-radius: var(--radius); background: var(--yellow); color: var(--yellow-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .primary:disabled { background: var(--panel-raised); color: var(--text-faint); cursor: not-allowed; }
 .links { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
 .links button { border: 1px solid var(--line); border-radius: var(--radius-small); background: transparent; padding: 6px 10px; color: var(--text-primary); font: inherit; cursor: pointer; }
@@ -61,14 +71,28 @@
 .status p { margin: 0 0 6px; }
 .note { margin: 0; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
 
-@media (max-width: 900px) {
-  .grid { grid-template-areas: "bar" "chart" "ticket"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto clamp(320px, 52dvh, 440px) auto; }
+.facts .up { color: var(--up); }
+.facts .down { color: var(--down); }
+.ticketHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px; min-height: 38px; border-block-end: 1px solid var(--line-soft); }
+.ticketHead h3 { font-size: 13px; font-weight: 600; }
+.ticketHead span { color: var(--text-dim); font-size: 11px; }
+
+@media (max-width: 1080px) {
+  .grid {
+    grid-template-areas: "bar bar" "chart ticket" "activity ticket";
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: auto clamp(410px, 56dvh, 560px) 400px;
+  }
+  .marketActivity { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
+}
+
+@media (max-width: 760px) {
+  .grid { grid-template-areas: "bar" "chart" "ticket" "activity"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto clamp(350px, 52dvh, 440px) auto 390px; }
   .ticket { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
 }
 
 @media (max-width: 500px) {
   .bar { gap: 10px 16px; }
-  .price { padding-right: 0; border: 0; }
   .facts { width: 100%; }
   .chips button { height: 36px; }
 }
