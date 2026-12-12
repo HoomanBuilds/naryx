@@ -307,3 +307,4 @@
 
 .table td.actions { display: table-cell; text-align: right; }
 .table td.actions button { margin-left: 6px; }
+.horizons button { font-family: var(--font-geist-sans), ui-sans-serif, sans-serif; white-space: nowrap; }
