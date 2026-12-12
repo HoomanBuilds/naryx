@@ -101,7 +101,7 @@
     "instrument book ticket"
     "chart book ticket"
     "bottom bottom bottom";
-  grid-template-columns: minmax(0, 1fr) 300px 340px;
+  grid-template-columns: minmax(0, 1fr) minmax(234px, 17vw) minmax(280px, 18vw);
   grid-template-rows: 60px minmax(420px, 1fr) 280px;
   border-block-end: 1px solid var(--line-soft);
 }
@@ -178,18 +178,7 @@
 
 .areaTicket {
   grid-area: ticket;
-  overflow-y: auto;
   border-inline-start: 1px solid var(--line-soft);
-}
-
-.areaTicket,
-.areaTicket > .ticket {
-  scrollbar-width: none;
-}
-
-.areaTicket::-webkit-scrollbar,
-.areaTicket > .ticket::-webkit-scrollbar {
-  display: none;
 }
 
 .areaBottom {
@@ -197,9 +186,9 @@
   border-block-start: 1px solid var(--line-soft);
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1101px) {
   .terminalGrid {
-    grid-template-rows: 60px clamp(470px, calc(100dvh - 238px), 940px) minmax(180px, auto);
+    grid-template-rows: 60px clamp(460px, calc(100dvh - 280px), 940px) minmax(180px, auto);
   }
 
   .areaBottom .tableScroller {
@@ -213,7 +202,7 @@
   }
 }
 
-@media (min-width: 1024px) and (max-width: 1279px) {
+@media (min-width: 1024px) and (max-width: 1100px) {
   .terminalGrid {
     grid-template-areas:
       "instrument instrument"
@@ -316,23 +305,50 @@
 .ticket {
   display: flex;
   min-width: 0;
-  min-height: 100%;
+  height: 100%;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 14px;
 }
 
-.ticket > * {
-  min-width: 0;
+.ticketBody {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 10px 14px;
+  scrollbar-width: thin;
 }
+
+.ticketBody > * { flex: none; min-width: 0; }
 
 .ticketHeader {
   display: flex;
+  min-height: 40px;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   border-bottom: 1px solid var(--line-soft);
-  padding-bottom: 12px;
+  padding-inline: 14px;
+}
+
+.ticket > .actionArea {
+  flex: none;
+  padding: 10px 14px;
+  border-block-start: 1px solid var(--line-soft);
+  background: var(--canvas);
+}
+
+.strategyPickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 1023px) {
+  .ticket { height: auto; }
+  .ticketBody { overflow: visible; }
 }
 
 .ticketHeader h2 {
@@ -365,34 +381,15 @@
 .strategySelector select {
   width: 100%;
   min-width: 0;
-  height: 42px;
-  border: 1px solid var(--line);
+  height: 38px;
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-small);
   background: var(--field);
   color: var(--text-primary);
-  padding: 0 10px;
+  padding: 0 8px;
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
-}
-
-.strategySelector span {
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
-.strategySelector > span[data-active="true"] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.strategySelector > span[data-active="true"]::before {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--up);
-  content: "";
 }
 
 .strategyCatalogue {
@@ -577,42 +574,6 @@
   color: var(--text-primary);
 }
 
-.lifecycleSelector {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--field);
-  padding: 4px;
-}
-
-.lifecycleSelector button {
-  min-width: 0;
-  min-height: 34px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--text-secondary);
-  padding: 6px 4px;
-  font-size: 11px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.lifecycleSelector .lifecycleActive {
-  border-color: var(--line-strong);
-  background: var(--panel-raised);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.lifecycleSelector button:hover:not(.lifecycleActive) {
-  background: var(--panel-raised);
-  color: var(--text-primary);
-}
-
 .sideSwitch[hidden] {
   display: none;
 }
@@ -634,7 +595,7 @@
   left: 2px;
   width: calc(50% - 3px);
   border-radius: var(--radius-small);
-  background: var(--panel-raised);
+  background: var(--control-selected);
   box-shadow: none;
   transition:
     transform 0.28s var(--ease-out),
@@ -1253,7 +1214,7 @@
   padding: 12px;
 }
 
-.ticket > .executionReview {
+.ticketBody > .executionReview {
   padding: 4px 0 0;
 }
 

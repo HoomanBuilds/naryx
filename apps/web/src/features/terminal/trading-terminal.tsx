@@ -1307,6 +1307,7 @@ function Ticket({
   onQuoteModeChange,
   onLocalStep,
   onPrimaryAction,
+  onConnectWallet,
   onRefreshReview,
   onRetryObservation,
   onStrategyTemplateChange,
@@ -1371,6 +1372,7 @@ function Ticket({
   onQuoteModeChange: (quoteMode: QuoteMode) => void;
   onLocalStep: (step: "create" | "authorize" | "quote" | "select" | LocalExecutionAction) => void;
   onPrimaryAction: () => void;
+  onConnectWallet: () => void;
   onRefreshReview: () => void;
   onRetryObservation: () => void;
   onStrategyTemplateChange: (templateId: string) => void;
@@ -1427,8 +1429,10 @@ function Ticket({
         <h2 id="ticket-title">Trade package</h2>
         <span>{meta.network}</span>
       </header>
+      <div className={styles.ticketBody}>
       {selectedDomain === "hyperliquid" ? <HyperliquidAccountSetup apiOrigin={privateApiBaseUrl} /> : null}
 
+      <div className={styles.strategyPickers}>
       <div className={styles.strategySelector}>
         <label htmlFor="strategy-template">Strategy</label>
         <select
@@ -1441,63 +1445,20 @@ function Ticket({
             <option key={template.templateId} value={template.templateId}>{template.displayName}</option>
           ))}
         </select>
-        {selectedTemplate ? (
-          <span data-active={selectedAction?.activation === "EXECUTABLE_BY_QUALIFIED_LANE"}>
-            {selectedAction?.activation === "EXECUTABLE_BY_QUALIFIED_LANE"
-              ? "Qualified testnet routes"
-              : selectedAction?.activation === "ADAPTER_ACTIVATION_REQUIRED" ? "Execution requires adapter activation" : "Execution status unavailable"}
-          </span>
-        ) : null}
       </div>
 
-      <details className={styles.strategyCatalogue}>
-        <summary>
-          <span>Strategy catalogue</span>
-          <strong>{strategyTemplates.length} templates</strong>
-        </summary>
-        <div className={styles.strategyCatalogueList}>
-          {strategyTemplates.map((template) => {
-            const minimumLegs = Math.min(...template.actions.map((item) => item.minimumLegs));
-            const maximumLegs = Math.max(...template.actions.map((item) => item.maximumLegs));
-            return (
-              <button
-                key={template.templateId}
-                type="button"
-                aria-pressed={selectedStrategyTemplateId === template.templateId}
-                disabled={marketsPending}
-                onClick={() => onStrategyTemplateChange(template.templateId)}
-              >
-                <span>
-                  <strong>{template.displayName}</strong>
-                  <small>{template.actions.map((item) => lifecycleActionLabel(item.action)).join(" / ")}</small>
-                </span>
-                <span>
-                  <strong>{minimumLegs === maximumLegs ? minimumLegs : `${minimumLegs}-${maximumLegs}`} legs</strong>
-                  <small>{template.activation === "EXECUTABLE_BY_QUALIFIED_LANE" ? `${template.qualifiedLanes.length} lanes` : template.activation === "ADAPTER_ACTIVATION_REQUIRED" ? "Needs lane" : "Canonical"}</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </details>
-
       {selectedTemplate && selectedTemplate.actions.length > 0 ? (
-        <div className={styles.lifecycleSelector} role="group" aria-label="Strategy lifecycle action">
-          {selectedTemplate.actions.map((item) => (
-            <button
-              key={item.action}
-              type="button"
-              aria-pressed={selectedLifecycleAction === item.action}
-              className={selectedLifecycleAction === item.action ? styles.lifecycleActive : undefined}
-              onClick={() => onLifecycleActionChange(item.action)}
-            >
-              {lifecycleActionLabel(item.action)}
-            </button>
-          ))}
+        <div className={styles.strategySelector}>
+          <label htmlFor="strategy-action">Action</label>
+          <select id="strategy-action" value={selectedLifecycleAction} onChange={(event) => {
+            const action = selectedTemplate.actions.find((item) => item.action === event.target.value);
+            if (action) onLifecycleActionChange(action.action);
+          }}>
+            {selectedTemplate.actions.map(({ action }) => <option key={action} value={action}>{lifecycleActionLabel(action)}</option>)}
+          </select>
         </div>
       ) : null}
-
-      {strategyPresetControls}
+      </div>
 
       <div className={styles.sideSwitch} role="group" aria-label="Package mode" data-mode={mode} hidden={!nativeCashFlow}>
         <span className={styles.sidePill} aria-hidden="true" />
@@ -1622,31 +1583,6 @@ function Ticket({
       </ol>
       </> : null}
 
-      {nativeCashFlow ? <div className={styles.actionArea}>
-        <button
-          data-native-quote-action
-          className={action.kind === "connect" || action.kind === "switch" ? styles.connectCta : styles.primaryCta}
-          type="button"
-          disabled={action.disabled || actionBusy}
-          aria-busy={actionBusy}
-          aria-describedby="execution-note"
-          onClick={onPrimaryAction}
-        >
-          {confirming || walletPrompt ? "Confirm in your wallet" : actionBusy && !action.disabled ? "Working" : action.label}
-        </button>
-        <p id="execution-note" role="status">
-          {action.reason}
-          {submittedTransaction ? (
-            <> <TransactionLink domain={submittedTransaction.domain} hash={submittedTransaction.hash}>View transaction</TransactionLink></>
-          ) : null}
-          {canRefreshReview ? (
-            <button type="button" className={styles.inlineRetry} disabled={actionBusy} onClick={onRefreshReview}>
-              Refresh review
-            </button>
-          ) : null}
-        </p>
-      </div> : null}
-
       {executionReview && nativeCashFlow ? (
         <ExecutionReviewPanel
           review={executionReview}
@@ -1699,6 +1635,38 @@ function Ticket({
           <strong>{`Limit, ${meta.settlementClass === "ATOMIC_POSTCONDITION" ? "FOK" : "IOC"}, all legs`}</strong>
         </div>
       </section> : null}
+
+      {strategyPresetControls}
+      <details className={styles.strategyCatalogue}>
+        <summary>
+          <span>Strategy catalogue</span>
+          <strong>{strategyTemplates.length} templates</strong>
+        </summary>
+        <div className={styles.strategyCatalogueList}>
+          {strategyTemplates.map((template) => {
+            const minimumLegs = Math.min(...template.actions.map((item) => item.minimumLegs));
+            const maximumLegs = Math.max(...template.actions.map((item) => item.maximumLegs));
+            return (
+              <button
+                key={template.templateId}
+                type="button"
+                aria-pressed={selectedStrategyTemplateId === template.templateId}
+                disabled={marketsPending}
+                onClick={() => onStrategyTemplateChange(template.templateId)}
+              >
+                <span>
+                  <strong>{template.displayName}</strong>
+                  <small>{template.actions.map((item) => lifecycleActionLabel(item.action)).join(" / ")}</small>
+                </span>
+                <span>
+                  <strong>{minimumLegs === maximumLegs ? minimumLegs : `${minimumLegs}-${maximumLegs}`} legs</strong>
+                  <small>{template.activation === "EXECUTABLE_BY_QUALIFIED_LANE" ? `${template.qualifiedLanes.length} lanes` : template.activation === "ADAPTER_ACTIVATION_REQUIRED" ? "Needs lane" : "Canonical"}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </details>
 
       <details className={styles.flowDetails}>
         <summary>
@@ -1783,6 +1751,35 @@ function Ticket({
           />
         </details>
       ) : null}
+      </div>
+      {nativeCashFlow ? <div className={styles.actionArea}>
+        <button
+          data-native-quote-action
+          className={action.kind === "connect" || action.kind === "switch" ? styles.connectCta : styles.primaryCta}
+          type="button"
+          disabled={action.disabled || actionBusy}
+          aria-busy={actionBusy}
+          aria-describedby="execution-note"
+          onClick={onPrimaryAction}
+        >
+          {confirming || walletPrompt ? "Confirm in your wallet" : actionBusy && !action.disabled ? "Working" : action.label}
+        </button>
+        <p id="execution-note" role="status">
+          {action.reason}
+          {submittedTransaction ? (
+            <> <TransactionLink domain={submittedTransaction.domain} hash={submittedTransaction.hash}>View transaction</TransactionLink></>
+          ) : null}
+          {canRefreshReview ? (
+            <button type="button" className={styles.inlineRetry} disabled={actionBusy} onClick={onRefreshReview}>
+              Refresh review
+            </button>
+          ) : null}
+        </p>
+      </div> : null}
+
+      {!nativeCashFlow && account === null ? <div className={styles.actionArea}>
+        <button type="button" className={styles.connectCta} onClick={onConnectWallet}>Connect wallet</button>
+      </div> : null}
     </aside>
   );
 }
@@ -4432,6 +4429,7 @@ export function TradingTerminal({
             onQuoteModeChange={setQuoteMode}
             onLocalStep={(step) => void handleLocalStep(step)}
             onPrimaryAction={handlePrimaryAction}
+            onConnectWallet={() => walletModal.open(DOMAIN_META[selectedDomain].wallet)}
             onRefreshReview={() => void handlePrepareExecution()}
             onRetryObservation={handleRetryObservation}
             onStrategyTemplateChange={handleStrategyTemplateChange}

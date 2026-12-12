@@ -5798,12 +5798,15 @@ export function GeneralizedStrategyPreparationPanel({
           </select>
           {selectedSolanaProfile ? (
             <>
-              <div className={styles.reviewGrid}>
+              <details className={styles.flowDetails}>
+                <summary>Execution details</summary>
+                <div className={styles.reviewGrid}>
                 <span>Domain</span><strong>{selectedSolanaProfile.domainId}</strong>
                 <span>Inventory asset</span><strong title={selectedSolanaProfile.inventoryAsset.assetId}>{marketAssetLabel(selectedSolanaProfile.inventoryAsset.assetId)}</strong>
                 <span>Quote asset</span><strong title={selectedSolanaProfile.quoteAsset.assetId}>{marketAssetLabel(selectedSolanaProfile.quoteAsset.assetId)}</strong>
                 <span>Settlement</span><strong>Atomic postconditions</strong>
-              </div>
+                </div>
+              </details>
               {lifecycleAction !== "ENTRY" ? (
                 <>
                   <label htmlFor="solana-treasury-hedge-position">Open Solana package</label>
