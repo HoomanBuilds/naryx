@@ -98,13 +98,12 @@
   flex: 1 1 auto;
   min-height: 0;
   grid-template-areas:
-    "instrument instrument ticket"
+    "instrument book ticket"
     "chart book ticket"
-    "bottom bottom ticket";
+    "bottom bottom bottom";
   grid-template-columns: minmax(0, 1fr) 300px 340px;
   grid-template-rows: 60px minmax(420px, 1fr) 280px;
-  gap: 4px;
-  padding: 4px;
+  border-block-end: 1px solid var(--line-soft);
 }
 
 .areaInstrument,
@@ -115,17 +114,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-.areaInstrument,
-.areaChart,
-.areaBook,
-.areaTicket,
-.areaBottom {
-  animation: panelIn 0.42s var(--ease-out) both;
 }
 
 .areaInstrument {
@@ -133,22 +121,7 @@
   position: relative;
   z-index: 10;
   overflow: visible;
-}
-
-.areaChart {
-  animation-delay: 0.04s;
-}
-
-.areaBook {
-  animation-delay: 0.08s;
-}
-
-.areaTicket {
-  animation-delay: 0.12s;
-}
-
-.areaBottom {
-  animation-delay: 0.16s;
+  border-block-end: 1px solid var(--line-soft);
 }
 
 @keyframes panelIn {
@@ -200,11 +173,13 @@
 
 .areaBook {
   grid-area: book;
+  border-inline-start: 1px solid var(--line-soft);
 }
 
 .areaTicket {
   grid-area: ticket;
   overflow-y: auto;
+  border-inline-start: 1px solid var(--line-soft);
 }
 
 .areaTicket,
@@ -219,23 +194,12 @@
 
 .areaBottom {
   grid-area: bottom;
+  border-block-start: 1px solid var(--line-soft);
 }
 
 @media (min-width: 1280px) {
   .terminalGrid {
-    grid-template-rows: 60px clamp(540px, calc(100dvh - 262px), 940px) minmax(420px, auto);
-  }
-
-  .areaTicket {
-    overflow: clip;
-  }
-
-  .areaTicket > .ticket {
-    position: sticky;
-    top: 56px;
-    height: calc(100dvh - 92px);
-    min-height: 0;
-    overflow-y: auto;
+    grid-template-rows: 60px clamp(470px, calc(100dvh - 238px), 940px) minmax(180px, auto);
   }
 
   .areaBottom .tableScroller {
@@ -259,6 +223,8 @@
     grid-template-columns: minmax(0, 1fr) 330px;
     grid-template-rows: 60px 580px 440px minmax(340px, auto);
   }
+
+  .areaBook { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
 }
 
 @media (max-width: 1023px) {
@@ -276,13 +242,15 @@
 
   .areaTicket {
     overflow: visible;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line-soft);
   }
+
+  .areaBook { border-inline-start: 0; border-block-start: 1px solid var(--line-soft); }
 }
 
 @media (max-width: 640px) {
   .terminalGrid {
-    gap: 3px;
-    padding: 3px;
     grid-template-rows: minmax(112px, auto) 420px 420px auto minmax(320px, auto);
   }
 }
@@ -351,8 +319,7 @@
   min-height: 100%;
   flex-direction: column;
   gap: 12px;
-  background: var(--panel);
-  padding: 12px;
+  padding: 12px 14px;
 }
 
 .ticket > * {
@@ -369,21 +336,9 @@
 }
 
 .ticketHeader h2 {
-  position: relative;
   margin: 0;
-  padding-left: 10px;
   font-size: 14px;
   font-weight: 600;
-}
-
-.ticketHeader h2::before {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  width: 2px;
-  background: var(--line-strong);
-  content: "";
 }
 
 .ticketHeader > span {
@@ -469,7 +424,6 @@
 .strategyCatalogueList {
   display: grid;
   max-height: 260px;
-  gap: 4px;
   overflow-y: auto;
   margin-top: 8px;
 }
@@ -478,8 +432,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border: 0;
+  border-block-start: 1px solid var(--line-soft);
   background: transparent;
   color: var(--text-primary);
   padding: 7px 8px;
@@ -488,7 +442,6 @@
 }
 
 .strategyCatalogueList button[aria-pressed="true"] {
-  border-color: var(--line-strong);
   background: var(--panel-raised);
 }
 

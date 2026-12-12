@@ -274,7 +274,6 @@
   align-items: center;
   gap: 20px;
   padding: 0 16px;
-  background: var(--panel);
 }
 
 .instrumentIdentity {
@@ -582,7 +581,6 @@
   gap: 6px;
   border-bottom: 1px solid var(--line);
   padding: 0 8px;
-  background: var(--panel);
   overflow-x: auto;
   scrollbar-width: none;
 }
