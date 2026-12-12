@@ -27,6 +27,7 @@ import { TestnetSpot } from "./testnet-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
 import { AllMarketsBoard } from "./all-markets-board";
+import { StockDesk } from "./stock-desk";
 import marketStyles from "./market-workspace.module.css";
 import styles from "./pages.module.css";
 
@@ -35,7 +36,7 @@ const WATCHLIST_EVENT = "naryx-market-watchlist";
 const EMPTY_WATCHLIST: readonly string[] = Object.freeze([]);
 const MARKET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MARKET_VIEWS = [
-  ["all", "All markets"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
+  ["all", "All markets"], ["desk", "Stock desk"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
 ] as const;
 let memoryWatchlist: string | null = null;
 let cachedWatchlistValue: string | null | undefined;
@@ -189,6 +190,7 @@ export function MarketsView() {
     </nav>
     <CrossMarketSearch baseUrl={publicApiBaseUrl} />
     {view === "all" ? <AllMarketsBoard baseUrl={publicApiBaseUrl} /> : null}
+    {view === "desk" ? <StockDesk /> : null}
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue key={`${params.get("issuer") ?? ""}:${params.get("symbol") ?? ""}`} baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <TestnetSpot /> : null}
