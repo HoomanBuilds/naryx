@@ -7,7 +7,7 @@ import type {
 } from "@naryx/sdk";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { formatUnits } from "viem";
 import { usePersistedFlag, usePersistedSetting } from "../persisted-setting";
 import { useTerminal } from "../shell/terminal-context";
@@ -20,6 +20,7 @@ import { PortfolioProtectionScenario } from "./portfolio-event-context";
 import { useMarketWorkspace } from "./use-market-workspace";
 import layout from "./pages.module.css";
 import styles from "./market-workspace.module.css";
+import events from "./events-view.module.css";
 
 const CATEGORIES = ["all", "finance", "economics", "crypto", "tech", "sports", "politics", "culture"] as const;
 const LABELS = { all: "All events", finance: "Equities & finance", economics: "Macro", crypto: "Crypto", tech: "Technology", sports: "Sports", politics: "Politics", culture: "Culture" };
@@ -175,24 +176,30 @@ function OutcomeDetail({ baseUrl, item, eventId, releaseAtMs, perpSymbol, newsSy
   const displayedQuote = replayAt === null ? market : historical?.market ?? null;
   const captures = data?.recordedTimesMs ?? [];
   return (
-    <div className={styles.detailGrid}>
-      <div className={styles.detailMain}>
-        <section className={styles.panel}>
-          <div className={styles.panelHead}><h2>{market.title}</h2><span>{market.provider} / {replayAt === null ? market.status : "Replay"}</span></div>
-          <dl className={styles.stats}>
-            <div><dt>YES bid / ask</dt><dd>{price(displayedQuote?.sellYesMicros ?? null)} / {price(displayedQuote?.buyYesMicros ?? null)}</dd></div>
-            <div><dt>NO bid / ask</dt><dd>{price(displayedQuote?.sellNoMicros ?? null)} / {price(displayedQuote?.buyNoMicros ?? null)}</dd></div>
-            {replayAt === null ? <div><dt>Trade cutoff</dt><dd>{date(market.closeAtMs)}</dd></div> : null}
-            {market.result && (replayAt === null || (market.resolvedAtMs !== null && market.resolvedAtMs <= replayAt))
-              ? <div><dt>Resolved {date(market.resolvedAtMs)}</dt><dd>{market.result.toUpperCase()}</dd></div> : null}
-          </dl>
-          {error ? <p className={styles.notice} role="status">Live detail unavailable. Showing the last available market context.</p> : null}
-          {odds.length > 0 || candles.length > 0 ? <>
-            <EventOddsChart observations={odds} candles={candles} cursor={replayAt} onReplay={setReplayAt} />
-            {candles.length > 0 ? <p className={styles.caption}>Reference price: {context?.market.symbol} perp, finalized hourly candles. Sources {Array.from(new Set(candles.map((bar) => bar.source))).join(", ")}.</p> : null}
-            {history.data ? <p className={styles.caption}>Historical YES prices from {history.data.source}. Updated {date(history.data.observedAtMs)}.</p> : null}
-          </> : <p className={styles.notice}>{history.loading ? "Loading odds history" : "Historical odds are unavailable for this outcome."}</p>}
-          <details className={styles.rules} open>
+    <div className={events.detailGrid}>
+      <section className={`${styles.panel} ${events.market}`} aria-label="Odds history">
+        <div className={styles.panelHead}><h2>Odds history</h2><span>{market.provider} / {replayAt === null ? market.status : "Replay"}</span></div>
+        <dl className={styles.stats}>
+          <div><dt>YES bid / ask</dt><dd>{price(displayedQuote?.sellYesMicros ?? null)} / {price(displayedQuote?.buyYesMicros ?? null)}</dd></div>
+          <div><dt>NO bid / ask</dt><dd>{price(displayedQuote?.sellNoMicros ?? null)} / {price(displayedQuote?.buyNoMicros ?? null)}</dd></div>
+          {replayAt === null ? <div><dt>Trade cutoff</dt><dd>{date(market.closeAtMs)}</dd></div> : null}
+          {market.result && (replayAt === null || (market.resolvedAtMs !== null && market.resolvedAtMs <= replayAt))
+            ? <div><dt>Resolved {date(market.resolvedAtMs)}</dt><dd>{market.result.toUpperCase()}</dd></div> : null}
+        </dl>
+        {error ? <p className={styles.notice} role="status">Live detail unavailable. Showing the last available market context.</p> : null}
+        {odds.length > 0 || candles.length > 0 ? <>
+          <EventOddsChart observations={odds} candles={candles} cursor={replayAt} onReplay={setReplayAt} />
+          {candles.length > 0 ? <p className={styles.caption}>Reference price: {context?.market.symbol} perp, finalized hourly candles. Sources {Array.from(new Set(candles.map((bar) => bar.source))).join(", ")}.</p> : null}
+          {history.data ? <p className={styles.caption}>Historical YES prices from {history.data.source}. Updated {date(history.data.observedAtMs)}.</p> : null}
+        </> : <p className={styles.notice}>{history.loading ? "Loading odds history" : "Historical odds are unavailable for this outcome."}</p>}
+      </section>
+      <div className={events.ticket}>
+        {replayAt === null ? <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
+          : <RecordedSellEstimate depth={displayedDepth} />}
+      </div>
+      <div className={events.details}>
+        <section className={styles.panel} aria-label="Resolution and alerts">
+          <details className={styles.rules}>
             <summary>{replayAt === null ? "Resolution rules" : "Current resolution rules"}</summary>
             <p>{market.rules ?? "The provider has not published rules for this outcome."}</p>
           </details>
@@ -202,7 +209,7 @@ function OutcomeDetail({ baseUrl, item, eventId, releaseAtMs, perpSymbol, newsSy
         <section className={styles.panel}>
           <div className={styles.panelHead}><h2>{replayAt === null ? "Order book" : "Recorded order book"}</h2>
             {displayedDepth ? <span>Observed {date(historical?.observedAtMs ?? displayedDepth.observedAtMs)}</span> : null}</div>
-          {captures.length > 0 || replayAt !== null ? <label className={styles.field}>Order book time <select value={replayAt ?? "live"}
+          {captures.length > 0 || replayAt !== null ? <label className={`${styles.field} ${events.bookTime}`}>Order book time <select value={replayAt ?? "live"}
             onChange={(event) => setReplayAt(event.target.value === "live" ? null : Number(event.target.value))}>
             <option value="live">Live</option>
             {replayAt !== null && !captures.includes(replayAt) ? <option value={replayAt}>{date(replayAt)} (chart)</option> : null}
@@ -225,8 +232,6 @@ function OutcomeDetail({ baseUrl, item, eventId, releaseAtMs, perpSymbol, newsSy
         <HeadlinePanel baseUrl={baseUrl} symbol={newsSymbol} asOf={replayAt} />
         {macro ? <OfficialPublications baseUrl={baseUrl} asOf={replayAt} /> : null}
       </div>
-      {replayAt === null ? <Ticket baseUrl={baseUrl} market={market} eventId={eventId} depth={depth} />
-        : <RecordedSellEstimate depth={displayedDepth} />}
     </div>
   );
 }
@@ -302,43 +307,55 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
 
   return (
     <main className={layout.page}>
-      <div className={layout.pageHead}><div><h1>Events</h1><p>Upcoming releases, prediction odds, and the cost of protecting a position.</p></div><Link href="/markets">Browse markets</Link></div>
-      <div className={styles.workspace}>
-        <nav className={styles.panel} aria-label="Event calendar">
-          <form className={styles.filters} onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); select(null); }}>
-            <label className={styles.field}>Search events <input disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Earnings, CPI, Solana" /></label>
-            <button type="submit" disabled={watchedOnly}>Search</button>
+      <div className={layout.pageHead}>
+        <div><h1>Events</h1><p>Economic releases and prediction markets.</p></div>
+        <div className={layout.headActions}>
+          <Link className={layout.ghost} href="#predict-devnet">Prediction trading</Link>
+          <Link className={layout.ghost} href="/markets">Browse markets</Link>
+        </div>
+      </div>
+      <div className={events.workspace}>
+        <nav className={`${styles.panel} ${events.calendar}`} aria-label="Event calendar">
+          <form className={events.filters} onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); select(null); }}>
+            <div className={events.search}>
+              <input type="search" aria-label="Search events" disabled={watchedOnly} value={input} maxLength={100} onChange={(e) => setInput(e.target.value)} placeholder="Search events" />
+              <button type="submit" className={layout.ghost} disabled={watchedOnly}>Search</button>
+            </div>
             <label className={styles.field}>Category <select disabled={watchedOnly} value={category} onChange={(e) => { setCategory(e.target.value as Category); select(null); }}>
               {CATEGORIES.map((value) => <option key={value} value={value}>{LABELS[value]}</option>)}
             </select></label>
             <label className={styles.checkbox}><input type="checkbox" checked={watchedOnly} onChange={(e) => { setWatchedOnly(e.target.checked); select(null); }} /> Watching only</label>
           </form>
-          {watchedOnly ? <>
-            {!watchlist.length ? <p className={styles.notice}>No watched events. Open an event to save it.</p> : null}
-            {watchlist.map((row) => <div className={styles.watchItem} key={row.id}>
-              <button type="button" className={styles.eventRow} aria-pressed={selectedId === row.id} onClick={() => select(row.id)}>
-                <span><strong>{row.title ?? [...predictions, ...calendar].find((entry) => entry.id === row.id)?.title ?? "Saved event"}</strong>
-                  {row.dateMs === null ? null : <small>{date(row.dateMs)}</small>}</span>
-              </button>
-              <button type="button" onClick={() => { updateEventWatchlist(row.id); if (selectedId === row.id) select(null); }}
-                aria-label={`Remove ${row.title ?? "saved event"} from watchlist`}>Remove</button>
-            </div>)}
-          </> : <>
-          {error ? <p className={styles.notice} role="status">{error}</p> : null}
-          {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
-          {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
-          {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
-          {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
-          {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
-          {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
-          {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
-          {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
-          </>}
+          <div className={events.eventList}>
+            {watchedOnly ? <>
+              {!watchlist.length ? <p className={styles.notice}>No watched events. Open an event to save it.</p> : null}
+              {watchlist.map((row) => <div className={styles.watchItem} key={row.id}>
+                <button type="button" className={styles.eventRow} aria-pressed={selectedId === row.id} onClick={() => select(row.id)}>
+                  <span><strong>{row.title ?? [...predictions, ...calendar].find((entry) => entry.id === row.id)?.title ?? "Saved event"}</strong>
+                    {row.dateMs === null ? null : <small>{date(row.dateMs)}</small>}</span>
+                </button>
+                <button type="button" onClick={() => { updateEventWatchlist(row.id); if (selectedId === row.id) select(null); }}
+                  aria-label={`Remove ${row.title ?? "saved event"} from watchlist`}>Remove</button>
+              </div>)}
+            </> : <>
+            {error ? <p className={styles.notice} role="status">{error}</p> : null}
+            {loading ? <p className={styles.notice} role="status">Loading market events</p> : null}
+            {data?.predictions === null ? <p className={styles.notice}>Jupiter events are unavailable.</p> : null}
+            {data?.calendar === null && (category === "all" || category === "economics") ? <p className={styles.notice}>The release calendar is unavailable.</p> : null}
+            {!loading && !error && data && predictions.length + calendar.length === 0 ? <p className={styles.notice}>No matching events.</p> : null}
+            {calendar.length ? <h2 className={styles.railTitle}>Official releases</h2> : null}
+            {calendar.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
+            {predictions.length ? <h2 className={styles.railTitle}>Prediction markets</h2> : null}
+            {predictions.map((entry) => <EventRow key={entry.id} item={entry} active={entry.id === item?.id} watched={watchedIds.has(entry.id)} select={() => select(entry.id)} />)}
+            </>}
+          </div>
         </nav>
         <div className={styles.detailMain}>
-          <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
           {item ? <EventDetail key={item.id} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} initialOutcome={item.id === initialEvent ? initialOutcome : null} />
             : <p className={styles.notice}>{selectedId === undefined ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
+          <div className={events.newsTools}>
+            <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
+          </div>
           {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
           <PredictDevnetTrading key={initialMarket ?? item?.id ?? "all"} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null}
             initialMarket={initialMarket} initialLiquidity={initialLiquidity} />

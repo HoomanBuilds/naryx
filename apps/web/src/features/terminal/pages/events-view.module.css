@@ -1,0 +1,56 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.calendar { position: sticky; top: 64px; overflow: hidden; }
+.filters { display: grid; gap: 10px; border-bottom: 1px solid var(--line-soft); padding: 12px; }
+
+.search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.search input {
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  padding: 0 8px;
+  background: var(--field);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.search input:focus-visible { outline: 1px solid var(--yellow); }
+.eventList { max-height: clamp(260px, calc(100dvh - 270px), 680px); overflow-y: auto; }
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(252px, 296px);
+  grid-template-areas: "market ticket" "details ticket";
+  align-items: start;
+  gap: 8px;
+}
+
+.market { grid-area: market; overflow: hidden; }
+.ticket { grid-area: ticket; min-width: 0; align-self: stretch; }
+.details { display: grid; grid-area: details; min-width: 0; gap: 8px; }
+.chart { height: clamp(400px, 56dvh, 640px); background: var(--field); }
+.bookTime { margin: 12px; }
+.newsTools { display: flex; justify-content: flex-start; }
+.newsTools input { width: 180px; }
+
+@media (max-width: 1140px) {
+  .detailGrid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "market" "ticket" "details";
+  }
+}
+
+@media (max-width: 740px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .calendar { position: static; }
+  .filters { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .search { grid-column: 1 / -1; }
+  .filters label:last-child { align-self: center; }
+  .eventList { max-height: 220px; }
+  .chart { height: clamp(320px, 50dvh, 420px); }
+}

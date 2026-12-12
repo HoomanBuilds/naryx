@@ -2,13 +2,16 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { WorkspaceOutcomeObservation, WorkspacePerpCandle } from "@naryx/sdk";
-import { CandlestickSeries, ColorType, createChart, LineSeries, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { CHART_COLORS } from "../pro/chart-colors";
 import styles from "./market-workspace.module.css";
+import events from "./events-view.module.css";
 
 export function EventOddsChart({ observations, candles = [], cursor = null, onReplay }: { observations: readonly WorkspaceOutcomeObservation[];
   candles?: readonly WorkspacePerpCandle[]; cursor?: number | null; onReplay?: (atMs: number | null) => void }) {
   const host = useRef<HTMLDivElement>(null);
+  const chart = useRef<IChartApi | null>(null);
+  const fitted = useRef(false);
   const series = useRef<ISeriesApi<"Line"> | null>(null);
   const priceSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const nextSample = cursor === null ? -1 : observations.findIndex((item) => item.atMs > cursor);
@@ -28,30 +31,41 @@ export function EventOddsChart({ observations, candles = [], cursor = null, onRe
 
   useEffect(() => {
     if (host.current === null) return;
-    const chart = createChart(host.current, {
+    const api = createChart(host.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: CHART_COLORS.background }, textColor: CHART_COLORS.text },
       grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
       timeScale: { timeVisible: true, secondsVisible: false },
     });
-    if (showPrice) priceSeries.current = chart.addSeries(CandlestickSeries, {
+    chart.current = api;
+    fitted.current = false;
+    if (showPrice) priceSeries.current = api.addSeries(CandlestickSeries, {
       upColor: CHART_COLORS.up, downColor: CHART_COLORS.down, wickUpColor: CHART_COLORS.up,
       wickDownColor: CHART_COLORS.down, borderVisible: false,
     });
-    if (showOdds) series.current = chart.addSeries(LineSeries, { color: CHART_COLORS.brand, lineWidth: 2, priceLineVisible: false,
+    if (showOdds) series.current = api.addSeries(LineSeries, { color: CHART_COLORS.brand, lineWidth: 2, priceLineVisible: false,
       priceFormat: { type: "custom", minMove: 0.1, formatter: (value: number) => `${value.toFixed(1)}%` },
     }, showPrice ? 1 : 0);
-    return () => { series.current = null; priceSeries.current = null; chart.remove(); };
+    return () => {
+      chart.current = null;
+      series.current = null;
+      priceSeries.current = null;
+      api.remove();
+    };
   }, [showOdds, showPrice]);
 
   useEffect(() => {
     series.current?.setData(points);
     priceSeries.current?.setData(visibleCandles);
+    if (!fitted.current && chart.current && (points.length || visibleCandles.length)) {
+      chart.current.timeScale().fitContent();
+      fitted.current = true;
+    }
   }, [points, visibleCandles, showOdds, showPrice]);
 
   return (
     <>
-      <div ref={host} className={showOdds && showPrice ? styles.combinedChart : styles.oddsChart} aria-label={showOdds ? "Event odds and available reference market history" : "Market price history"} />
+      <div ref={host} className={events.chart} aria-label={showOdds ? "Event odds and available reference market history" : "Market price history"} />
       {showOdds && onReplay ? <div className={styles.replay}>
         <label><span>Replay observed odds</span><input type="range" min={0} max={Math.max(0, observations.length - 1)} value={Math.max(0, index)} onChange={(e) => {
           const selected = observations[Number(e.target.value)]?.atMs ?? null;
