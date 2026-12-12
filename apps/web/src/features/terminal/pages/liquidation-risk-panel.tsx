@@ -76,37 +76,40 @@ export function LiquidationRiskPanel({ market, mark, candles }: {
 
   const row = (label: string, value: string, tone?: string) => <div><dt>{label}</dt><dd className={tone}>{value}</dd></div>;
   return <section className={ticket.ticket} aria-labelledby="liquidation-risk-title">
-    <div className={ticket.head}><h2 id="liquidation-risk-title">Liquidation and refund cover</h2><span>Estimate</span></div>
+    <div className={ticket.head}><h2 id="liquidation-risk-title">Refund estimate</h2></div>
     <div className={ticket.body}>
       <div className={ticket.sides} role="group" aria-label="Side">
         <button type="button" aria-pressed={side === "up"} className={ticket.long} onClick={() => setSide("up")}>Long</button>
         <button type="button" aria-pressed={side === "down"} className={ticket.short} onClick={() => setSide("down")}>Short</button>
       </div>
       <label className={ticket.field}><span>Margin</span><div><input value={margin} inputMode="decimal" maxLength={16} onChange={(event) => setMargin(event.target.value)} /><em>USD</em></div></label>
-      <label className={ticket.field}><span>Leverage <small>up to {maxLeverage}x</small></span><div><input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /><em>x</em></div></label>
+      <label className={ticket.field}><span>Leverage</span><div><input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /><em>x</em></div></label>
       <div className={ticket.chips} role="group" aria-label="Leverage presets">
         {[2, 5, 10, 20].filter((value) => value <= maxLeverage).map((value) => <button key={value} type="button" aria-pressed={leverage === String(value)} onClick={() => setLeverage(String(value))}>{value}x</button>)}
       </div>
       <div className={ticket.field}><span>Cover window</span></div>
-      <div className={ticket.chips} role="group" aria-label="Horizon">
+      <div className={ticket.chips} role="group" aria-label="Cover window">
         {HORIZONS.map(([label, seconds]) => <button key={label} type="button" aria-pressed={horizon === seconds} onClick={() => setHorizon(seconds)}>{label}</button>)}
       </div>
       {!valid ? <p className={ticket.note}>{mark === null ? "Waiting for a live mark price." : `Enter leverage between 1x and ${maxLeverage}x and a positive margin.`}</p> : null}
-      {result ? <dl className={ticket.summary}>
-        {row("Entry (mark)", mark?.toLocaleString(undefined, { maximumFractionDigits: 6 }) ?? "-")}
-        {row("Position size", leverageValue && marginValue ? `$${(leverageValue * marginValue).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "-")}
-        {row("Liquidation price", result.liquidation === null ? "None" : fromE8(result.liquidation).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
-        {row("Distance", distance === null ? "-" : `${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`)}
-        {row("Volatility", volatility === null ? "Not enough data" : `${(volatility * 100).toFixed(1)}% a year`)}
-        {row(`Chance of liquidation, ${HORIZONS.find(([, seconds]) => seconds === horizon)?.[0]}`, result.probability === null ? "-" : `${(result.probability * 100).toFixed(2)}%`,
-          result.probability !== null && result.probability > 0.2 ? ticket.down : undefined)}
-        {row("Refund cover premium", result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`)}
-        {row("Cover level", result.level === null ? "-" : fromE8(result.level).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
-        {row("Lose if liquidated, with cover", result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`)}
-        {row("Lose if liquidated, without", marginValue === null ? "-" : `$${marginValue.toFixed(2)}`, ticket.down)}
-      </dl> : null}
-      <p className={ticket.note}>Touch probability over the window from last week&apos;s hourly volatility. The cover pays your margin back if the
-        level is touched, and any liquidating price must touch it first. Estimate only, not an offer.</p>
+      {result ? <>
+        <dl className={ticket.summary}>
+          {row("Position size", `$${(Number(result.position.notionalAtoms) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)}
+          {row("Liquidation price", result.liquidation === null ? "None" : fromE8(result.liquidation).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
+          {row("Cover premium", result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`)}
+        </dl>
+        <details className={ticket.details}>
+          <summary>Estimate details</summary>
+          <dl className={ticket.summary}>
+            {row("Distance to liquidation", distance === null ? "-" : `${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`)}
+            {row("Volatility", volatility === null ? "Unavailable" : `${(volatility * 100).toFixed(1)}% a year`)}
+            {row("Cover trigger", result.level === null ? "-" : fromE8(result.level).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
+            {row("Chance of touching trigger", result.probability === null ? "-" : `${(result.probability * 100).toFixed(2)}%`,
+              result.probability !== null && result.probability > 0.2 ? ticket.down : undefined)}
+          </dl>
+          <p className={ticket.note}>The estimate uses hourly prices. In this model, the cover returns your margin if the price touches the trigger during the selected window.</p>
+        </details>
+      </> : null}
     </div>
   </section>;
 }

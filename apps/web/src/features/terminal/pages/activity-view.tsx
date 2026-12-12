@@ -1012,10 +1012,7 @@ export function ActivityView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <div>
-          <h1>Activity</h1>
-          <p>Orders, execution history, and receipts for your wallets.</p>
-        </div>
+        <h1>Activity</h1>
         {attempts.length > 0 ? (
           <div className={styles.headActions}>
             <button

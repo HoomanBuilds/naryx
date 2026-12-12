@@ -1,16 +1,7 @@
 .board { display: grid; min-width: 0; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 32px;
-  padding: 16px;
-}
-.head h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.head p { max-width: 64ch; margin: 4px 0 0; color: var(--text-dim); font-size: 12px; }
+.head { padding: 16px; }
 .stats { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 0; }
 .stats dt { color: var(--text-faint); font-size: 11px; }
 .stats dd { margin: 3px 0 0; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 15px; }

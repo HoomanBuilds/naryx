@@ -315,7 +315,7 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
   return (
     <main className={layout.page}>
       <div className={layout.pageHead}>
-        <div><h1>Events</h1><p>Economic releases and prediction markets.</p></div>
+        <h1>Events</h1>
         <div className={layout.headActions}>
           <Link className={layout.ghost} href="#predict-devnet">Prediction trading</Link>
           <Link className={layout.ghost} href="/markets">Browse markets</Link>
@@ -367,7 +367,7 @@ function EventsWorkspace({ baseUrl, initialSymbol, initialEvent, initialOutcome,
           {item ? <EventDetail key={`event:${item.id}`} baseUrl={baseUrl} event={item} perpSymbol={perpSymbol} newsSymbol={symbol} initialOutcome={item.id === initialEvent ? initialOutcome : null} />
             : <p className={styles.notice}>{selectedId === undefined ? "Select a listed event to see the details." : lookup.loading ? "Loading the requested event." : "The requested event is unavailable."}</p>}
           <div className={events.newsTools}>
-            <label className={styles.field}>Company news ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
+            <label className={styles.field}>News ticker <input value={newsSymbol} onChange={(e) => setNewsSymbol(e.target.value.toUpperCase())} maxLength={16} placeholder="AVGO" /></label>
           </div>
           {!item?.markets.length ? <HeadlinePanel baseUrl={baseUrl} symbol={symbol} /> : null}
           <PredictDevnetTrading key={`prediction:${initialMarket ?? item?.id ?? "all"}`} baseUrl={baseUrl} referenceEventId={(initialMarket !== null ? initialEvent : item?.id) ?? null}

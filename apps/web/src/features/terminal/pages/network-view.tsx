@@ -375,10 +375,7 @@ export function NetworkView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <div>
-          <h1>Network</h1>
-          <p>Execution readiness, clearing, and solver evidence.</p>
-        </div>
+        <h1>Network</h1>
         <div className={styles.headActions}>
           <span className={healthState === "ok" ? styles.pillOk : healthState === "unavailable" ? styles.pillWarn : styles.pill}>{serviceLabel}</span>
           {healthState !== "unconfigured" ? (

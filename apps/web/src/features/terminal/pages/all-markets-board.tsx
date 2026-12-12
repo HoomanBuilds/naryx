@@ -136,11 +136,8 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
   const loading = sources.some(([, source]) => source.loading);
 
   return <section className={board.board} aria-labelledby="all-markets-title">
+    <h2 id="all-markets-title" className={board.srOnly}>Market overview</h2>
     <header className={board.head}>
-      <div>
-        <h2 id="all-markets-title">Every market, one board</h2>
-        <p>Stocks, ETFs, crypto, FX, commodities and indexes, with every venue that lists them.</p>
-      </div>
       <dl className={board.stats}>
         <div><dt>Instruments</dt><dd>{universe.length ? universe.length.toLocaleString() : "-"}</dd></div>
         <div><dt>Venue listings</dt><dd>{listings ? listings.toLocaleString() : "-"}</dd></div>
@@ -155,7 +152,7 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
           <span><strong>{row.ticker}</strong><small>{row.name}</small></span>
         </span>
         <span className={board.moverPrice}>{price(row.price)}</span>
-        <span className={row.changeBps! >= 0 ? styles.up : styles.down}>{percent(row.changeBps)} today</span>
+        <span className={row.changeBps! >= 0 ? styles.up : styles.down}>{percent(row.changeBps)}</span>
       </Link>)}
     </section> : null}
     <div className={board.controls}>
@@ -174,8 +171,8 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
       </select></label>
     </div>
     </div>
-    {loading && universe.length === 0 ? <p className={board.notice}>Reading every market catalogue</p> : null}
-    {failed.length ? <p className={board.notice}>Unavailable right now: {failed.join(", ")}. Rows from other venues are still shown.</p> : null}
+    {loading && universe.length === 0 ? <p className={board.notice}>Loading markets</p> : null}
+    {failed.length ? <p className={board.notice}>Unavailable feeds: {failed.join(", ")}</p> : null}
     {visible.length ? <div className={board.tableWrap}><table className={board.table}>
       <thead><tr>
         <th>Instrument</th><th>Class</th><th>Session</th><th className={board.num}>Price</th><th className={board.num}>24h</th>
@@ -202,7 +199,6 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
     {visible.length > limit ? <div className={board.more}>
       <button type="button" onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, visible.length - limit)} more of {(visible.length - limit).toLocaleString()}</button>
     </div> : null}
-    <p className={board.caption}>Prices, 24h change, volume, open interest and funding come from Phoenix perpetuals, falling back to Derive spot for option-only
-      underlyings. Sessions follow each venue&apos;s published calendar. Reference data only; tokenized stocks are not offered to US persons.</p>
+    <p className={board.caption}>Reference prices from Phoenix and Derive. Tokenized stocks are not offered to US persons.</p>
   </section>;
 }
