@@ -88,6 +88,7 @@ export const STOCK_VAULT_ABI = parseAbi([
   'function marginSettle(uint256 loanId)',
   'function navBreakdown() view returns (Nav)',
   'function claimOf(address holder) view returns (uint256)',
+  'function nextLoanId() view returns (uint256)',
   'function getLoan(uint256 loanId) view returns (Loan)',
   'function sharesOf(address holder) view returns (uint256)',
   'function pledgedOf(address holder) view returns (uint256)',
@@ -105,7 +106,6 @@ export const STOCK_VAULT_REGISTRY_ABI = parseAbi([
 
 export interface StockDeployment {
   readonly chainId: number;
-  readonly deploymentStartBlock?: bigint;
   readonly usdc: `0x${string}`;
   readonly relay: `0x${string}`;
   readonly issuer: `0x${string}`;

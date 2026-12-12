@@ -65,9 +65,7 @@ function deploymentFromEnv(): StockDeployment | null {
     if (tickers.length === 0) return null;
     const addresses = Object.fromEntries(keys.map((key) => [key, getAddress(value[fields[key]] as string)])) as Record<keyof typeof fields, Address>;
     const registry = typeof value.vaultRegistry === "string" && ADDRESS.test(value.vaultRegistry) ? getAddress(value.vaultRegistry) : undefined;
-    const start = value.deploymentStartBlock;
-    const deploymentStartBlock = typeof start === "number" && Number.isSafeInteger(start) && start >= 0 ? BigInt(start) : undefined;
-    return { chainId: EVM_CHAINS.stocks.id, tickers, ...addresses, deploymentStartBlock, ...(registry ? { vaultRegistry: registry } : {}) };
+    return { chainId: EVM_CHAINS.stocks.id, tickers, ...addresses, ...(registry ? { vaultRegistry: registry } : {}) };
   } catch {
     return null;
   }
@@ -437,7 +435,7 @@ function DeskBody({ deployment, ticker, market, watchlist }: { deployment: Stock
         return `Sold ${tokens(amount)} ${ticker}t for ${usd(out)}.`;
       })} /> : null}
 
-      {tab === "earn" ? deployment.vaultRegistry ? <EarnTicket registry={deployment.vaultRegistry} startBlock={deployment.deploymentStartBlock ?? ZERO} account={account} ticker={ticker} data={data} gate={gate}
+      {tab === "earn" ? deployment.vaultRegistry ? <EarnTicket registry={deployment.vaultRegistry} account={account} ticker={ticker} data={data} gate={gate}
         busy={busy !== null} run={run} send={send} ensureAllowance={ensureAllowance} /> : <p className={styles.muted}>Earn vaults are not deployed here.</p> : null}
 
       {message ? <p className={message.ok ? styles.toastOk : styles.toastError} role="status">{message.text}</p> : null}
@@ -579,8 +577,10 @@ function SpotTicket({ ticker, data, mark: market, gate, onTrade }: { ticker: str
 
 type Send = (label: string, to: Address, abi: Abi, functionName: string, args: readonly unknown[]) => Promise<void>;
 
-function EarnTicket({ registry, startBlock, account, ticker, data, gate, busy, run, send, ensureAllowance }: {
-  registry: Address; startBlock: bigint; account: Address | null; ticker: string; data: DeskData | undefined; gate: Gate; busy: boolean;
+type VaultLoan = { loanId: bigint; borrower: Address; positionId: bigint; pledgedShares: bigint; principal: bigint; open: boolean };
+
+function EarnTicket({ registry, account, ticker, data, gate, busy, run, send, ensureAllowance }: {
+  registry: Address; account: Address | null; ticker: string; data: DeskData | undefined; gate: Gate; busy: boolean;
   run: (label: string, action: () => Promise<string>) => Promise<void>; send: Send;
   ensureAllowance: (token: Address, spender: Address, amount: bigint) => Promise<void>;
 }) {
@@ -604,12 +604,26 @@ function EarnTicket({ registry, startBlock, account, ticker, data, gate, busy, r
         read<{ tokenValue: bigint; buffer: bigint; locked: bigint; hedgeValue: bigint; loans: bigint; total: bigint }>("navBreakdown"),
         read<bigint>("sharesOf", [holder]), read<bigint>("pledgedOf", [holder]), read<bigint>("claimOf", [holder]), read<bigint>("ltvBps"),
       ]);
-      const logs = account ? await client.getContractEvents({ address, abi: STOCK_VAULT_ABI, eventName: "MarginOpened", args: { borrower: account }, fromBlock: startBlock }) : [];
-      const loans = await Promise.all(logs.slice(-10).map(async (log) => {
-        const loanId = log.args.loanId as bigint;
-        return { loanId, ...await read<{ positionId: bigint; pledgedShares: bigint; principal: bigint; open: boolean }>("getLoan", [loanId]) };
-      }));
-      return { address, nav, shares, pledged, claim, ltv, loans: loans.reverse().filter((loan) => loan.open) };
+      const loans: VaultLoan[] = [];
+      if (account && pledged > ZERO) {
+        let remaining = pledged;
+        let lastId = await read<bigint>("nextLoanId") - BigInt(1);
+        while (lastId > ZERO && remaining > ZERO && loans.length < 10) {
+          const size = Number(lastId < BigInt(12) ? lastId : BigInt(12));
+          const batch = await Promise.all(Array.from({ length: size }, async (_, index) => {
+            const loanId = lastId - BigInt(index);
+            return { loanId, ...await read<Omit<VaultLoan, "loanId">>("getLoan", [loanId]) };
+          }));
+          for (const loan of batch) {
+            if (loan.open && loan.borrower.toLowerCase() === account.toLowerCase()) {
+              loans.push(loan);
+              remaining -= loan.pledgedShares;
+            }
+          }
+          lastId -= BigInt(size);
+        }
+      }
+      return { address, nav, shares, pledged, claim, ltv, loans: loans.slice(0, 10) };
     },
   });
   const v = vault.data;
