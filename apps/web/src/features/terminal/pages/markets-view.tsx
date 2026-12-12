@@ -105,8 +105,8 @@ export function MarketsView() {
   const requested = params.get("view");
   const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "all";
   return <main className={styles.page}>
-    <div className={styles.pageHead}><h1>Markets</h1></div>
     <nav className={marketStyles.marketTabs} aria-label="Markets">
+      <h1>Markets</h1>
       {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "all" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
       <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
     </nav>
