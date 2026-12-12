@@ -395,11 +395,11 @@ class RequestError extends Error {
   }
 }
 
-function send(response: ServerResponse, status: number, body: unknown): void {
+function send(response: ServerResponse, status: number, body: unknown, plainJson = false): void {
   // A response that cannot be encoded is a server fault, never the caller's bad request.
   let text: string;
   try {
-    text = JSON.stringify(toProtocolJson(body));
+    text = JSON.stringify(plainJson ? body : toProtocolJson(body));
   } catch {
     status = 500;
     text = JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "The response could not be encoded." } });
@@ -3062,9 +3062,11 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       fail(response, 429, "RATE_LIMITED", "Too many requests.");
       return true;
     }
+    const perpMarketData = request.method === "GET"
+      && (url.pathname === "/v1/workspace/perps" || url.pathname.startsWith("/v1/workspace/perps/"));
     const run = async () => (request.method === "GET" ? readRoutes(url) : computeRoutes(request, url));
     run()
-      .then((body) => send(response, 200, body))
+      .then((body) => send(response, 200, body, perpMarketData))
       .catch((error: unknown) => {
         if (response.headersSent) return response.destroy();
         if (error instanceof RequestError) return fail(response, error.status, error.code, error.message);

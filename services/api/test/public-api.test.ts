@@ -111,6 +111,7 @@ function haltBook(store: SqlitePackageExchangeStore, incident: number) {
 async function withMarket(
   run: (get: (path: string, init?: RequestInit) => Promise<{ status: number; body: unknown; text: string }>, store: SqlitePackageExchangeStore) => Promise<void>,
   overrides: Partial<PublicApiOptions> = {},
+  decode: (body: unknown) => unknown = fromProtocolJson,
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "naryx-market-"));
   const store = new SqlitePackageExchangeStore(join(dir, "exchange.sqlite"), { seriesSupport: SERIES_SUPPORT, executionClassSupport: CLASS_SUPPORT });
@@ -126,7 +127,7 @@ async function withMarket(
   const get = async (path: string, init?: RequestInit) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, init);
     const text = await response.text();
-    return { status: response.status, body: text === "" ? undefined : fromProtocolJson(JSON.parse(text)), text };
+    return { status: response.status, body: text === "" ? undefined : decode(JSON.parse(text)), text };
   };
   try {
     await run(get, store);
@@ -136,6 +137,40 @@ async function withMarket(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("perp reference routes preserve fractional fees and candle prices", async (t) => {
+  const localFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname === "127.0.0.1") return localFetch(input, init);
+    assert.equal(url.origin, "https://perp-api.phoenix.trade");
+    if (url.pathname === "/v1/view/exchange/markets") {
+      return Response.json([{ symbol: "ETH", marketPubkey: "eth-market", takerFee: 0.00035, makerFee: 0.00005 }]);
+    }
+    if (url.pathname === "/v1/candles_v2/ETH") {
+      return Response.json({ bars: [{ time: 1_797_000_000_000, open: 100.5, high: 105.25, low: 100, close: 104.75, isFinal: true }] });
+    }
+    assert.equal(url.pathname, "/v1/view/orderbook/ETH");
+    return Response.json({ slot: 100, bids: [[104.24, 2]], asks: [[104.76, 3]] });
+  });
+
+  await withMarket(async (get) => {
+    const catalogue = await get("/v1/workspace/perps");
+    assert.equal(catalogue.status, 200);
+    const { entries } = catalogue.body as { entries: { symbol: string; makerFeeBps: number; takerFeeBps: number }[] };
+    assert.deepEqual([entries[0]?.symbol, entries[0]?.makerFeeBps, entries[0]?.takerFeeBps], ["ETH", 0.5, 3.5]);
+
+    const context = await get("/v1/workspace/perps/ETH");
+    assert.equal(context.status, 200);
+    const { market, candles } = context.body as {
+      market: { makerFeeBps: number };
+      candles: { entries: { close: string }[] };
+    };
+    assert.equal(market.makerFeeBps, 0.5);
+    assert.equal(candles.entries[0]?.close, "104.75");
+    assert.equal((await get("/v1/workspace/perps/UNKNOWN")).body, null);
+  }, {}, (body) => body);
+});
 
 test("depth keeps direct and implied quantity apart within a level", async () => {
   await withMarket(async (get, store) => {
