@@ -35,7 +35,7 @@ import {
 } from "viem";
 import { usePublicClient } from "wagmi";
 import { useTerminal } from "../shell/terminal-context";
-import { EventOddsChart } from "./event-odds-chart";
+import { MarketChart } from "./market-chart";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./stock-desk.module.css";
 
@@ -317,10 +317,9 @@ function DeskBody({ deployment, ticker, market, watchlist }: { deployment: Stock
       </dl>
     </header>
     <section className={styles.chart} aria-label={`${ticker} price chart`}>
-      <div className={styles.chartHead}><span>Price</span><span className={styles.muted}>1h candles, Phoenix</span></div>
       {data && !fresh ? <p className={styles.alert} role="alert">Trading in {ticker} resumes when the relay posts a fresh price
         ({age === null ? "no price yet" : `last one ${age}s ago, limit ${data.market.config.maxPriceAgeSeconds}s`}).</p> : null}
-      {candles.length ? <EventOddsChart observations={[]} candles={candles} /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
+      {candles.length ? <MarketChart candles={candles} source="Phoenix reference" /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
     </section>
       <section className={styles.bottom} aria-label="Your trades">
         <div className={styles.bookTabs} role="tablist">
