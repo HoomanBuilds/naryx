@@ -29,7 +29,7 @@ import {
   type WorkspacePerpStats,
 } from "@naryx/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   BaseError, ContractFunctionRevertedError, encodeFunctionData, formatUnits, getAddress, hexToString, parseUnits, type Abi, type Address, type Hex,
 } from "viem";
@@ -121,10 +121,6 @@ function liquidationOf(side: "long" | "short", margin: bigint, notional: bigint,
   return level > ZERO ? level : null;
 }
 
-function tint(color: string | null | undefined): CSSProperties {
-  return { "--tint": color && /^#[0-9a-f]{6}$/i.test(color) ? color : "#8a919e" } as CSSProperties;
-}
-
 export function StockDesk() {
   if (!DEPLOYMENT) {
     return <section className={styles.empty} aria-labelledby="stock-desk-title">
@@ -147,26 +143,27 @@ function Desk({ deployment }: { deployment: StockDeployment }) {
     stats: stats.data?.entries.find((row) => row.symbol === entry),
   } satisfies Market])), [deployment.tickers, perps.data, stats.data]);
   const market = markets.get(ticker)!;
-  return <section className={styles.desk} style={tint(market.perp?.displayColor)} aria-labelledby="stock-desk-title">
-    <h2 id="stock-desk-title" className={styles.srOnly}>Stock desk</h2>
-    <div className={styles.strip} role="listbox" aria-label="Instruments">
+  const watchlist = <aside className={styles.watch} aria-label="Instruments">
+    <div className={styles.watchHead}><span>Instrument</span><span>Price</span><span>24h</span></div>
+    <div role="listbox" aria-label="Instruments">
       {deployment.tickers.map((entry) => {
         const row = markets.get(entry)!;
         const change = row.stats?.changeBps ?? null;
-        return <button key={entry} type="button" role="option" aria-selected={entry === ticker} className={styles.chip}
-          style={tint(row.perp?.displayColor)} onClick={() => setTicker(entry)}>
-          <InstrumentLogo symbol={entry} url={row.perp?.iconUrl ?? null} size={22} />
-          <span className={styles.chipName}>{entry}</span>
-          <span className={styles.chipPrice}>{row.stats ? Number(row.stats.markPrice).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "-"}</span>
-          <span className={change === null ? styles.flat : change >= 0 ? styles.up : styles.down}>{change === null ? "" : percent(change)}</span>
+        return <button key={entry} type="button" role="option" aria-selected={entry === ticker} className={styles.watchRow} onClick={() => setTicker(entry)}>
+          <span className={styles.watchName}><InstrumentLogo symbol={entry} url={row.perp?.iconUrl ?? null} size={18} /><span><strong>{entry}</strong><small>{row.perp?.name ?? ""}</small></span></span>
+          <span className={styles.num}>{row.stats ? Number(row.stats.markPrice).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "-"}</span>
+          <span className={`${styles.num} ${change === null ? styles.flat : change >= 0 ? styles.up : styles.down}`}>{change === null ? "-" : percent(change)}</span>
         </button>;
       })}
     </div>
-    <DeskBody key={ticker} deployment={deployment} ticker={ticker} market={market} />
+  </aside>;
+  return <section className={styles.desk} aria-labelledby="stock-desk-title">
+    <h2 id="stock-desk-title" className={styles.srOnly}>Stock desk</h2>
+    <DeskBody key={ticker} deployment={deployment} ticker={ticker} market={market} watchlist={watchlist} />
   </section>;
 }
 
-function DeskBody({ deployment, ticker, market }: { deployment: StockDeployment; ticker: string; market: Market }) {
+function DeskBody({ deployment, ticker, market, watchlist }: { deployment: StockDeployment; ticker: string; market: Market; watchlist: ReactNode }) {
   const wallet = useEvmWallet();
   const modal = useWalletModal();
   const client = usePublicClient({ chainId: EVM_CHAINS.stocks.id });
@@ -297,42 +294,41 @@ function DeskBody({ deployment, ticker, market }: { deployment: StockDeployment;
           : !fresh ? { label: "Waiting for a fresh price" }
             : busy ? { label: `${busy}: confirm in wallet` } : null;
 
-  return <div className={styles.layout}>
-    <div className={styles.main}>
-      <header className={styles.hero}>
-        <div className={styles.identity}>
-          <span className={styles.logoTile}><InstrumentLogo symbol={ticker} url={market.perp?.iconUrl ?? null} size={40} /></span>
-          <div>
-            <h3 className={styles.name}>{name}</h3>
-            <p className={styles.meta}>
-              <span>{ticker}t on {EVM_CHAINS.stocks.name}</span>
-              {market.stats ? <span className={styles.session} data-open={market.stats.session.externalPrice || undefined}>{market.stats.session.label}</span> : null}
-            </p>
-          </div>
+  return <div className={styles.grid}>
+    {watchlist}
+    <header className={styles.bar}>
+      <div className={styles.identity}>
+        <InstrumentLogo symbol={ticker} url={market.perp?.iconUrl ?? null} size={28} />
+        <div>
+          <h3 className={styles.name}>{ticker} <span>{name}</span></h3>
+          <p className={styles.meta}>{ticker}t on {EVM_CHAINS.stocks.name}{market.stats ? <span className={styles.session} data-open={market.stats.session.externalPrice || undefined}>{market.stats.session.label}</span> : null}</p>
         </div>
-        <div className={styles.quote}>
-          <span className={styles.bigPrice}>{data && data.markE8 > ZERO ? `$${price(data.markE8)}` : "-"}</span>
-          {change !== null ? <span className={change >= 0 ? styles.up : styles.down}>{percent(change)} today</span> : null}
-        </div>
-      </header>
+      </div>
+      <div className={styles.quote}>
+        <span className={styles.bigPrice}>{data && data.markE8 > ZERO ? price(data.markE8) : "-"}</span>
+        <span className={change === null ? styles.flat : change >= 0 ? styles.up : styles.down}>{change === null ? "-" : percent(change)}</span>
+      </div>
       <dl className={styles.facts}>
-        <Fact label="Price updated">{age === null ? "-" : age < 60 ? `${age}s ago` : `${Math.floor(age / 60)}m ago`}</Fact>
+        <Fact label="Price age">{age === null ? "-" : age < 60 ? `${age}s` : `${Math.floor(age / 60)}m`}</Fact>
         <Fact label="Spot spread">{data ? `${(Number(data.spread) / 100).toFixed(2)}%` : "-"}</Fact>
         <Fact label="Max leverage">{data?.market.listed ? `${data.market.config.maxLeverageBps / 10_000}x` : "-"}</Fact>
-        <Fact label="Venue volume, 24h">{market.stats ? compact(Number(market.stats.dayVolumeUsd)) : "-"}</Fact>
-        <Fact label="Volatility, annual">{volatility ? `${(volatility * 100).toFixed(1)}%` : "-"}</Fact>
+        <Fact label="24h volume">{market.stats ? compact(Number(market.stats.dayVolumeUsd)) : "-"}</Fact>
+        <Fact label="Volatility">{volatility ? `${(volatility * 100).toFixed(1)}%` : "-"}</Fact>
       </dl>
-      <div className={styles.chart}>
-        {candles.length ? <EventOddsChart observations={[]} candles={candles} /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
-      </div>
+    </header>
+    <section className={styles.chart} aria-label={`${ticker} price chart`}>
+      <div className={styles.chartHead}><span>Price</span><span className={styles.muted}>1h candles, Phoenix</span></div>
       {data && !fresh ? <p className={styles.alert} role="alert">Trading in {ticker} resumes when the relay posts a fresh price
         ({age === null ? "no price yet" : `last one ${age}s ago, limit ${data.market.config.maxPriceAgeSeconds}s`}).</p> : null}
-      {account && data ? <section className={styles.book} aria-label="Your trades">
+      {candles.length ? <EventOddsChart observations={[]} candles={candles} /> : <p className={styles.muted}>{context.loading ? "Loading price history" : "No price history yet."}</p>}
+    </section>
+      <section className={styles.bottom} aria-label="Your trades">
         <div className={styles.bookTabs} role="tablist">
-          <button type="button" role="tab" aria-selected={book === "positions"} onClick={() => setBook("positions")}>Positions <span>{data.positions.filter((p) => p.status === 1).length}</span></button>
-          <button type="button" role="tab" aria-selected={book === "covers"} onClick={() => setBook("covers")}>Refund covers <span>{data.covers.length}</span></button>
+          <button type="button" role="tab" aria-selected={book === "positions"} onClick={() => setBook("positions")}>Positions <span>{data?.positions.filter((p) => p.status === 1).length ?? 0}</span></button>
+          <button type="button" role="tab" aria-selected={book === "covers"} onClick={() => setBook("covers")}>Refund covers <span>{data?.covers.length ?? 0}</span></button>
         </div>
-        {book === "positions" ? data.positions.length === 0 ? <p className={styles.muted}>No positions yet. Open one from the ticket.</p>
+        {!account || !data ? <p className={styles.muted}>Connect a wallet on {EVM_CHAINS.stocks.name} to see your positions and covers.</p>
+          : book === "positions" ? data.positions.length === 0 ? <p className={styles.muted}>No positions yet. Open one from the ticket.</p>
           : <table className={styles.table}>
             <thead><tr><th>Instrument</th><th>Side</th><th className={styles.num}>Margin</th><th className={styles.num}>Entry</th>
               <th className={styles.num}>Liquidation</th><th className={styles.num}>Value</th><th>Protection</th><th aria-label="Actions" /></tr></thead>
@@ -385,9 +381,7 @@ function DeskBody({ deployment, ticker, market }: { deployment: StockDeployment;
                 </tr>;
               })}</tbody>
             </table>}
-      </section> : null}
-    </div>
-
+      </section>
     <aside className={styles.ticket} aria-label={`Trade ${ticker}`}>
       <div className={styles.ticketHead}>
         <div className={styles.tabs} role="tablist" aria-label="Ticket">
