@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Naryx Testnet stock prices every minute
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

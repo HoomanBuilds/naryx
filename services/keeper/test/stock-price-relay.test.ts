@@ -22,11 +22,12 @@ test('relay updates keep requested, well-formed, non-future marks once per ticke
     { symbol: 'GOLD', mark_price: 3717.5, timestamp_ms: '1797000030999' },
     { symbol: 'BTC', mark_price: 46722, timestamp_ms: '1797000000000' },
     { symbol: 'TSLA', mark_price: 300, timestamp_ms: '1797000031000' },
+    { symbol: 'WTIOIL', mark_price: 77, timestamp_ms: '1796999879000' },
     { symbol: 'AAPL', mark_price: 'x', timestamp_ms: '1797000000000' },
     { symbol: 'MSFT', mark_price: 400, timestamp_ms: 1797000000000 },
     { symbol: 'SPY', mark_price: 700, timestamp_ms: '0' },
     null, 'row',
-  ] }, ['NVDA', 'GOLD', 'TSLA', 'AAPL', 'MSFT', 'SPY', 'bad ticker'], now);
+  ] }, ['NVDA', 'GOLD', 'TSLA', 'WTIOIL', 'AAPL', 'MSFT', 'SPY', 'bad ticker'], now);
   assert.deepEqual(updates.map((row) => [hexToString(row.symbol, { size: 32 }), row.priceE8, row.publishTime]),
     [['NVDA', 12_861_000_000n, now], ['GOLD', 371_750_000_000n, now + 30n]]);
   assert.deepEqual(phoenixRelayUpdates(null, ['NVDA'], now), []);

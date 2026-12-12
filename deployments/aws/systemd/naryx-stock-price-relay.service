@@ -1,0 +1,16 @@
+[Unit]
+Description=Naryx stock price relay on Base Sepolia
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=naryx
+Group=naryx
+ExecStart=/usr/bin/node --env-file=/srv/naryx/release/env/stock-price-relay.env /srv/naryx/app/services/keeper/dist/stock-price-relay-main.js
+TimeoutStartSec=90
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
