@@ -13,7 +13,7 @@ import {
   type WorkspacePerpStats,
 } from "@naryx/sdk";
 import Link from "next/link";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 import board from "./all-markets-board.module.css";
@@ -54,10 +54,6 @@ function sessionTone(row: MarketUniverseRow): "open" | "extended" | "closed" | n
   if (state === "regular" || state === "open" || state === "always-open") return "open";
   if (state === "pre-market" || state === "after-hours" || state === "overnight") return "extended";
   return "closed";
-}
-
-function tint(color: string | null | undefined): CSSProperties {
-  return { "--tint": color && /^#[0-9a-f]{6}$/i.test(color) ? color : "#8a919e" } as CSSProperties;
 }
 
 function perpHref(row: MarketUniverseRow): string {
@@ -133,7 +129,6 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
     ["Derive options", options], ["Boros rates", rates],
   ] as const;
   const failed = sources.filter(([, source]) => source.error).map(([label]) => label);
-  const colors = useMemo(() => new Map((perps.data?.entries ?? []).map((perp) => [perp.symbol, perp.displayColor])), [perps.data]);
   const movers = useMemo(() => universe
     .filter((row) => row.perp !== null && row.changeBps !== null && (row.dayVolumeUsd ?? 0) >= 250_000)
     .sort((a, b) => Math.abs(b.changeBps!) - Math.abs(a.changeBps!))
@@ -154,9 +149,9 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
       </dl>
     </header>
     {movers.length ? <section className={board.movers} aria-label="Biggest moves today">
-      {movers.map((row) => <Link key={row.ticker} href={perpHref(row)} className={board.mover} style={tint(row.perp ? colors.get(row.perp) : null)}>
+      {movers.map((row) => <Link key={row.ticker} href={perpHref(row)} className={board.mover}>
         <span className={board.moverTop}>
-          <InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={28} />
+          <InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={20} />
           <span><strong>{row.ticker}</strong><small>{row.name}</small></span>
         </span>
         <span className={board.moverPrice}>{price(row.price)}</span>
@@ -190,7 +185,7 @@ export function AllMarketsBoard({ baseUrl }: { baseUrl: string | null }) {
       <tbody>{visible.slice(0, limit).map((row) => {
         const tone = sessionTone(row);
         return <tr key={row.ticker}>
-          <td><Link href={perpHref(row)} className={board.instrument}><InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={28} />
+          <td><Link href={perpHref(row)} className={board.instrument}><InstrumentLogo symbol={row.ticker} url={row.iconUrl} size={22} />
             <span><strong>{row.ticker}</strong><small>{row.name}</small></span></Link></td>
           <td className={board.dim}>{CLASS_LABEL[row.assetClass]}</td>
           <td>{tone && row.session ? <span className={board.session} data-tone={tone}>{row.session.label}</span> : <span className={board.dim}>-</span>}</td>
