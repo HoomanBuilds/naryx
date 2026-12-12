@@ -22,6 +22,7 @@ import {
 import { ReadState, publicClient, readFailure } from "./public-read";
 import { TransactionLink } from "../transaction-status";
 import { ownerStrategyReceipts, type StrategyReceiptHistoryRow } from "../strategy-receipt-history";
+import { WorkspaceSections } from "./workspace-sections";
 import styles from "./pages.module.css";
 
 const FLOW_LABEL: Readonly<Record<RecordedAttempt["flow"], string>> = {
@@ -463,31 +464,405 @@ export function ActivityView() {
     ? [readFailure(query.error, "The package book order list")] : []))];
   const bookLoading = publicApiBaseUrl !== null && participantQueries.some((query) => query.isPending);
 
-  return (
-    <main className={styles.page}>
-      <div className={styles.pageHead}>
-        <div>
-          <h1>Activity</h1>
-          <p>Every package your connected wallets started, on any device, with its durable state and the receipts the service recorded for it.</p>
+  const packagesView = (
+    <>
+      <section className={styles.card} aria-labelledby="packages-title">
+        <div className={styles.cardHead}>
+          <h2 id="packages-title">Packages</h2>
+          <p>Select a package to see its receipts.</p>
         </div>
-        {attempts.length > 0 ? (
-          <div className={styles.headActions}>
-            <button
-              type="button"
-              className={styles.ghost}
-              title="Removes this browser's record only; packages the service lists for your wallets stay."
-              onClick={() => { setOpenId(null); setProofReceiptHash(null); clearAttempts(owners); }}
-            >
-              Clear local list
-            </button>
+        <div className={styles.scroll}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope="col">Started</th>
+                <th scope="col">Chain</th>
+                <th scope="col">Side</th>
+                <th scope="col" className={styles.num}>Size</th>
+                <th scope="col">Path</th>
+                <th scope="col">State</th>
+                <th scope="col" className={styles.num}>Revision</th>
+                <th scope="col">Attempt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attempts.length === 0 ? (
+                <tr>
+                  <td colSpan={8}>
+                    <div className={styles.empty}>
+                      <strong>No packages yet</strong>
+                      <p>Prepare or trade a package to see its status and receipts here.</p>
+                      <Link href="/trade">Go to Trade</Link>
+                    </div>
+                  </td>
+                </tr>
+              ) : attempts.map((attempt, index) => {
+                const query = lifecycles[index];
+                const lifecycle = query?.data ?? null;
+                const identity = rowKey(attempt);
+                const open = identity === openId;
+                const recorded = readable(attempt) ? lifecycle?.attempt.state ?? null : attempt.serviceState ?? null;
+                const state = recorded !== null ? stateText(recorded)
+                  : readable(attempt)
+                    ? privateProvider === null || query?.isError ? "Unavailable" : "Loading"
+                    : observed(attempt) ? (attempt.listed ? "Not observed" : unlisted)
+                      : "See ticket";
+                return (
+                  <tr
+                    key={identity}
+                    className={open ? `${styles.rowButton} ${styles.rowOpen}` : styles.rowButton}
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onClick={() => setOpenId(open ? null : identity)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenId(open ? null : identity);
+                      }
+                    }}
+                  >
+                    <td className={styles.mono}>{time(attempt.createdAt)}</td>
+                    <td>
+                      <span className={styles.chainCell}>
+                        <ChainIcon chain={attempt.domain} size={16} />
+                        {DOMAIN_META[attempt.domain].label}
+                      </span>
+                    </td>
+                    <td style={{ color: attempt.mode === "entry" ? "var(--up)" : "var(--down)" }}>{attempt.mode === "entry" ? "Enter" : "Exit"}</td>
+                    <td className={styles.num}>{attempt.size}</td>
+                    <td className={styles.dim}>{FLOW_LABEL[attempt.flow]}</td>
+                    <td>
+                      {readable(attempt) || observed(attempt) || recorded !== null ? (
+                        <span className={recorded !== null ? statePill(recorded) : styles.pill}>{state}</span>
+                      ) : (
+                        <Link href="/trade" className={styles.pill} onClick={(event) => event.stopPropagation()}>{state}</Link>
+                      )}
+                    </td>
+                    <td className={styles.num}>{lifecycle?.attempt.revision ?? "-"}</td>
+                    <td className={styles.mono} title={attempt.attemptId}>{compact(attempt.attemptId, 14, 6)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {openId !== null ? (
+        <section className={styles.card} aria-labelledby="receipts-title">
+          <div className={styles.cardHead}>
+            <h2 id="receipts-title">Receipts</h2>
+            <p className={styles.mono} title={openAttempt?.orderHash ?? openId}>{compact(openAttempt?.orderHash ?? openId, 18, 8)}</p>
+          </div>
+          <div className={styles.cardBody}>
+            {openAttempt?.flow === "devnet" && openAttempt.transactionHash ? (
+              <p className={styles.dim} style={{ fontSize: 12.5 }}>
+                Devnet transaction: <TransactionLink domain="solana" hash={openAttempt.transactionHash}>{compact(openAttempt.transactionHash, 12, 8)}</TransactionLink>
+              </p>
+            ) : null}
+            {openAttempt !== undefined && observed(openAttempt) ? (
+              openAttempt.serviceState ? (
+                <dl className={styles.facts}>
+                  <dt>State</dt>
+                  <dd>{stateText(openAttempt.serviceState)}</dd>
+                  <dt>Transaction</dt>
+                  <dd className={styles.mono}>
+                    {openAttempt.transactionHash ? (
+                      <TransactionLink domain={openAttempt.domain} hash={openAttempt.transactionHash}>
+                        {compact(openAttempt.transactionHash, 12, 8)}
+                      </TransactionLink>
+                    ) : "-"}
+                  </dd>
+                  <dt>Block</dt>
+                  <dd className={styles.mono}>{openAttempt.blockNumber ?? "-"}</dd>
+                  <dt>Package receipt</dt>
+                  <dd className={styles.mono} title={openAttempt.receiptHash ?? undefined}>
+                    {openAttempt.receiptHash ? compact(openAttempt.receiptHash, 12, 8) : "-"}
+                  </dd>
+                </dl>
+              ) : (
+                <p className={styles.dim} style={{ fontSize: 12.5 }}>
+                  {openAttempt.listed
+                    ? "The service has not observed a transaction for this package on chain, so it has no state or receipt."
+                    : "The service did not list this package, so its on-chain state cannot be shown here."}
+                  {openAttempt.transactionHash ? (
+                    <> Submitted transaction: <TransactionLink domain={openAttempt.domain} hash={openAttempt.transactionHash}>{compact(openAttempt.transactionHash, 12, 8)}</TransactionLink>.</>
+                  ) : null}
+                </p>
+              )
+            ) : openLifecycle && openLifecycle.receipts.length > 0 ? (
+              <ol className={styles.timeline}>
+                {openLifecycle.receipts.map((receipt) => (
+                  <li key={receipt.receiptHashHex}>
+                    <i aria-hidden="true" />
+                    <strong>{receipt.priorState ? `${stateText(receipt.priorState)} > ` : ""}{stateText(receipt.nextState)}</strong>
+                    <span>rev {receipt.revision}</span>
+                    <small>
+                      {receipt.domain.domainId} / {receipt.evidenceGrade} / {receipt.onchainEnforced ? "onchain enforced" : "controller recorded"} / <span title={receipt.receiptHashHex}>{compact(receipt.receiptHashHex, 12, 8)}</span>
+                    </small>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className={styles.dim} style={{ fontSize: 12.5 }}>
+                {openAttempt !== undefined && !readable(openAttempt)
+                  ? `${FLOW_LABEL[openAttempt.flow]} attempts report their execution in the Trade ticket; the lifecycle read covers Solana and local conformance attempts.`
+                  : privateProvider === null
+                    ? "Receipts need the private terminal service."
+                    : "No receipts recorded yet."}
+              </p>
+            )}
+            {openAttempt?.orderHash !== undefined ? (
+              <RecoveryCoordinationLookup
+                key={openAttempt.attemptId}
+                orderHash={openAttempt.orderHash}
+                publicApiBaseUrl={publicApiBaseUrl}
+                inRecovery={openState !== null && RECOVERY_STATES.test(openState)}
+              />
+            ) : openState !== null && RECOVERY_STATES.test(openState) ? (
+              <p className={styles.readNote}>This browser&apos;s record of the package has no order hash, so recovery and coordination status cannot be bound to it here.</p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+
+  const advancedView = (
+    <>
+      <section className={styles.card} aria-labelledby="advanced-orders-title">
+        <div className={styles.cardHead}>
+          <div>
+            <h2 id="advanced-orders-title">Advanced orders</h2>
+            <p>Conditional, scheduled, and TWAP orders the connected wallets own: every waiting order plus the most recent finished ones. Trigger and schedule terms stay private until the owner signs a one-time read. Cancelling needs the owner&apos;s signature.</p>
+            {advancedReveal.state !== null && advancedReveal.state.phase !== "busy" ? (
+              <p className={styles.readNote} role={advancedReveal.state.phase === "error" ? "alert" : "status"}>{advancedReveal.state.text}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className={styles.ghost}
+            disabled={advancedReveal.busy || advanced.activations.length === 0}
+            onClick={() => void advancedReveal.reveal(participants)}
+          >
+            {advancedReveal.busy ? (advancedReveal.awaitingWallet ? "Confirm in your wallet" : "Reading") : "Show full terms"}
+          </button>
+        </div>
+        <div className={styles.scroll}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope="col">Created</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Source order</th>
+                <th scope="col">State</th>
+                <th scope="col" className={styles.num}>Filled / remaining</th>
+                <th scope="col">Next activation</th>
+                <th scope="col"><span className="sr-only">Advanced order actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {advanced.activations.length === 0 ? (
+                <tr>
+                  <td colSpan={7}>
+                    <div className={styles.empty}>
+                      <strong>{participants.length === 0
+                        ? "Connect a wallet"
+                        : !advanced.configured
+                          ? "Advanced orders not connected"
+                          : advanced.loading
+                            ? "Loading advanced orders"
+                            : advanced.errors.length > 0
+                              ? "Advanced orders unavailable"
+                              : "No advanced orders yet"}</strong>
+                      <p>{participants.length === 0
+                        ? "Connect a Solana or EVM wallet to list the advanced orders it owns."
+                        : !advanced.configured
+                          ? "The private terminal service is not configured, so advanced orders cannot be read."
+                          : advanced.errors.length > 0
+                            ? advanced.errors.join(" ")
+                            : "Create a conditional, scheduled, or TWAP order from a strategy order on the Trade page."}</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : advanced.activations.map((activation) => {
+                const current = advancedCancel.state?.orderHash === activation.orderHash ? advancedCancel.state : null;
+                return (
+                  <tr key={activation.orderHash}>
+                    <td className={styles.mono}>{time(activation.registeredAtMs)}</td>
+                    <td title={activation.orderHash}>
+                      {activationKind(activation)}
+                      <small className={styles.cellDetail}>{compact(activation.orderHash, 8, 6)}</small>
+                    </td>
+                    <td className={styles.mono} title={activation.sourceOrderHash ?? undefined}>
+                      {activation.sourceOrderHash === null ? "-" : compact(activation.sourceOrderHash, 10, 6)}
+                    </td>
+                    <td>
+                      <span className={statePill(activation.status)}>{stateText(activation.status)}</span>
+                      {activation.failedSlices !== null && activation.failedSlices > 0
+                        ? <small className={styles.cellDetail}>{activation.failedSlices} of {activation.attemptedSlices} slices failed</small> : null}
+                    </td>
+                    <td className={styles.num} title="Quantity in asset atoms">
+                      {activation.executedAtoms.toString()} / {(activation.quantityAtoms - activation.executedAtoms).toString()}
+                    </td>
+                    <td className={styles.dim}>{nextActivation(activation)}</td>
+                    <td>
+                      {activation.status === "WAITING" ? (
+                        <button
+                          type="button"
+                          className={styles.ghost}
+                          disabled={advancedCancel.busy || activation.attemptReserved}
+                          title={activation.attemptReserved ? "A slice is executing; cancel after it settles." : undefined}
+                          onClick={() => void advancedCancel.cancel(activation)}
+                        >
+                          {current?.phase === "busy" ? (advancedCancel.awaitingWallet ? "Confirm in your wallet" : "Cancelling") : "Cancel"}
+                        </button>
+                      ) : null}
+                      {current !== null && current.phase !== "busy" ? (
+                        <small className={styles.cellDetail} role={current.phase === "error" ? "alert" : "status"}>{current.text}</small>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {advanced.activations.length > 0 && advanced.errors.length > 0 ? (
+          <div className={styles.cardBody}>
+            {advanced.errors.map((message) => <p key={message} className={styles.readNote}>{message}</p>)}
           </div>
         ) : null}
-      </div>
+      </section>
+    </>
+  );
 
-      {privateProvider === null && attempts.length > 0 ? (
-        <p className={styles.notice}>The private terminal service is not configured, so lifecycle state cannot be read. The list below is this browser&apos;s record only.</p>
-      ) : null}
+  const bookView = (
+    <>
+      {participants.length > 0 || bookRows.length > 0 ? (
+        <section className={styles.card} aria-labelledby="package-book-orders-title">
+          <div className={styles.cardHead}>
+            <div>
+              <h2 id="package-book-orders-title">Package book orders</h2>
+              <p>The connected wallets&apos; package-book orders as the service lists them: every resting order plus the most recent closed ones, with this browser&apos;s records the service did not list. Select one to verify its settlement allocation.</p>
+            </div>
+          </div>
+          {publicApiBaseUrl === null || bookFailures.length > 0 ? (
+            <div className={styles.cardBody}>
+              {publicApiBaseUrl === null
+                ? <p className={styles.readNote}>The public API is not configured, so only this browser&apos;s record of submitted orders is shown.</p>
+                : bookFailures.map((message) => <p key={message} className={styles.readNote}>{message} Only this browser&apos;s record is shown for that wallet.</p>)}
+            </div>
+          ) : null}
+          <div className={styles.scroll}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Recorded</th>
+                  <th scope="col">Market</th>
+                  <th scope="col">Side</th>
+                  <th scope="col" className={styles.num}>Price (ticks)</th>
+                  <th scope="col" className={styles.num}>Quantity</th>
+                  <th scope="col" className={styles.num}>Filled</th>
+                  <th scope="col" className={styles.num}>Remaining</th>
+                  <th scope="col">State</th>
+                  <th scope="col" className={styles.num} title="In the package market's clock unit">Expiry</th>
+                  <th scope="col">Package order</th>
+                  <th scope="col"><span className="sr-only">Order actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {bookRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={11}>
+                      <div className={styles.empty}>
+                        <strong>{bookLoading ? "Loading package book orders" : "No package book orders yet"}</strong>
+                        <p>Orders the connected wallets submit to a package book appear here with their fills and state.</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : bookRows.map((row) => {
+                  const order = row.service;
+                  return (
+                    <tr key={row.packageOrderId}>
+                      <td className={styles.mono}>{time(row.recordedAt)}</td>
+                      <td>{order?.packageMarketId ?? "-"}</td>
+                      <td style={order?.side ? { color: order.side === "BID" ? "var(--up)" : "var(--down)" } : undefined}>
+                        {order?.side === "BID" ? "Bid" : order?.side === "ASK" ? "Ask" : "-"}
+                      </td>
+                      <td className={styles.num}>{order?.priceTicks?.toString() ?? "-"}</td>
+                      <td className={styles.num}>{order?.quantity.toString() ?? "-"}</td>
+                      <td className={styles.num}>{order?.filledQuantity.toString() ?? "-"}</td>
+                      <td className={styles.num}>{order?.remainingQuantity.toString() ?? "-"}</td>
+                      <td>
+                        {order !== null ? (
+                          <span className={statePill(order.state)}>{stateText(order.state)}</span>
+                        ) : (
+                          <span
+                            className={styles.pill}
+                            title={listedParticipants.has(row.participantId)
+                              ? "This browser recorded the order; the service list for this wallet did not include it."
+                              : "This browser recorded the order; the service list for this wallet could not be read."}
+                          >
+                            {listedParticipants.has(row.participantId) ? "Not listed" : "Local record"}
+                          </span>
+                        )}
+                      </td>
+                      <td className={styles.num}>{order?.expiresAtValue?.toString() ?? "-"}</td>
+                      <td className={styles.mono} title={`Package order ${row.packageOrderId}; strategy order ${row.strategyOrderHash}`}>
+                        {compact(row.packageOrderId, 12, 8)}
+                        <small className={styles.cellDetail}>Strategy {compact(row.strategyOrderHash, 8, 6)}</small>
+                      </td>
+                      <td>
+                        <span className={styles.rowActions}>
+                          <button
+                            type="button"
+                            className={styles.ghost}
+                            onClick={() => setAllocationOrderId((current) => current === row.packageOrderId ? null : row.packageOrderId)}
+                          >
+                            {allocationOrderId === row.packageOrderId ? "Hide allocation" : "Verify allocation"}
+                          </button>
+                          {order?.state === "OPEN" ? (
+                            <Link
+                              href="/trade"
+                              title="Adds this order to Recent package order in the Trade ticket's strategy panel, where it can be amended or cancelled."
+                              onClick={() => recordPackageOrder({
+                                strategyOrderHash: row.strategyOrderHash,
+                                packageOrderId: row.packageOrderId,
+                                participantId: row.participantId,
+                                createdAt: row.recordedAt,
+                              })}
+                            >
+                              Amend or cancel
+                            </Link>
+                          ) : null}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {allocationOrderId !== null && bookRows.some((row) => row.packageOrderId === allocationOrderId) ? (
+            <div className={styles.cardBody}>
+              <VerifiedAllocationFacts publicApiBaseUrl={publicApiBaseUrl} packageOrderId={allocationOrderId} />
+            </div>
+          ) : null}
+        </section>
+      ) : (
+        <section className={styles.card} aria-label="Package book orders">
+          <div className={styles.empty}>
+            <strong>Connect a wallet</strong>
+            <p>Connect the wallet that placed the package-book orders to see them here.</p>
+          </div>
+        </section>
+      )}
+    </>
+  );
 
+  const receiptsView = (
+    <>
       <section className={styles.card} aria-labelledby="strategy-receipts-title">
         <div className={styles.cardHead}>
           <div>
@@ -631,384 +1006,40 @@ export function ActivityView() {
           </div>
         ) : null}
       </section>
+    </>
+  );
 
-      <section className={styles.card} aria-labelledby="packages-title">
-        <div className={styles.cardHead}>
-          <h2 id="packages-title">Packages</h2>
-          <p>Select a package to see its receipts.</p>
+  return (
+    <main className={styles.page}>
+      <div className={styles.pageHead}>
+        <div>
+          <h1>Activity</h1>
+          <p>Orders, execution history, and receipts for your wallets.</p>
         </div>
-        <div className={styles.scroll}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">Started</th>
-                <th scope="col">Chain</th>
-                <th scope="col">Side</th>
-                <th scope="col" className={styles.num}>Size</th>
-                <th scope="col">Path</th>
-                <th scope="col">State</th>
-                <th scope="col" className={styles.num}>Revision</th>
-                <th scope="col">Attempt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attempts.length === 0 ? (
-                <tr>
-                  <td colSpan={8}>
-                    <div className={styles.empty}>
-                      <strong>No packages yet</strong>
-                      <p>Packages you prepare or run from the Trade page appear here with their lifecycle state and receipts.</p>
-                      <Link href="/trade">Go to Trade</Link>
-                    </div>
-                  </td>
-                </tr>
-              ) : attempts.map((attempt, index) => {
-                const query = lifecycles[index];
-                const lifecycle = query?.data ?? null;
-                const identity = rowKey(attempt);
-                const open = identity === openId;
-                const recorded = readable(attempt) ? lifecycle?.attempt.state ?? null : attempt.serviceState ?? null;
-                const state = recorded !== null ? stateText(recorded)
-                  : readable(attempt)
-                    ? privateProvider === null || query?.isError ? "Unavailable" : "Loading"
-                    : observed(attempt) ? (attempt.listed ? "Not observed" : unlisted)
-                      : "See ticket";
-                return (
-                  <tr
-                    key={identity}
-                    className={open ? `${styles.rowButton} ${styles.rowOpen}` : styles.rowButton}
-                    tabIndex={0}
-                    aria-expanded={open}
-                    onClick={() => setOpenId(open ? null : identity)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setOpenId(open ? null : identity);
-                      }
-                    }}
-                  >
-                    <td className={styles.mono}>{time(attempt.createdAt)}</td>
-                    <td>
-                      <span className={styles.chainCell}>
-                        <ChainIcon chain={attempt.domain} size={16} />
-                        {DOMAIN_META[attempt.domain].label}
-                      </span>
-                    </td>
-                    <td style={{ color: attempt.mode === "entry" ? "var(--up)" : "var(--down)" }}>{attempt.mode === "entry" ? "Enter" : "Exit"}</td>
-                    <td className={styles.num}>{attempt.size}</td>
-                    <td className={styles.dim}>{FLOW_LABEL[attempt.flow]}</td>
-                    <td>
-                      {readable(attempt) || observed(attempt) || recorded !== null ? (
-                        <span className={recorded !== null ? statePill(recorded) : styles.pill}>{state}</span>
-                      ) : (
-                        <Link href="/trade" className={styles.pill} onClick={(event) => event.stopPropagation()}>{state}</Link>
-                      )}
-                    </td>
-                    <td className={styles.num}>{lifecycle?.attempt.revision ?? "-"}</td>
-                    <td className={styles.mono} title={attempt.attemptId}>{compact(attempt.attemptId, 14, 6)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {openId !== null ? (
-        <section className={styles.card} aria-labelledby="receipts-title">
-          <div className={styles.cardHead}>
-            <h2 id="receipts-title">Receipts</h2>
-            <p className={styles.mono} title={openAttempt?.orderHash ?? openId}>{compact(openAttempt?.orderHash ?? openId, 18, 8)}</p>
-          </div>
-          <div className={styles.cardBody}>
-            {openAttempt?.flow === "devnet" && openAttempt.transactionHash ? (
-              <p className={styles.dim} style={{ fontSize: 12.5 }}>
-                Devnet transaction: <TransactionLink domain="solana" hash={openAttempt.transactionHash}>{compact(openAttempt.transactionHash, 12, 8)}</TransactionLink>
-              </p>
-            ) : null}
-            {openAttempt !== undefined && observed(openAttempt) ? (
-              openAttempt.serviceState ? (
-                <dl className={styles.facts}>
-                  <dt>State</dt>
-                  <dd>{stateText(openAttempt.serviceState)}</dd>
-                  <dt>Transaction</dt>
-                  <dd className={styles.mono}>
-                    {openAttempt.transactionHash ? (
-                      <TransactionLink domain={openAttempt.domain} hash={openAttempt.transactionHash}>
-                        {compact(openAttempt.transactionHash, 12, 8)}
-                      </TransactionLink>
-                    ) : "-"}
-                  </dd>
-                  <dt>Block</dt>
-                  <dd className={styles.mono}>{openAttempt.blockNumber ?? "-"}</dd>
-                  <dt>Package receipt</dt>
-                  <dd className={styles.mono} title={openAttempt.receiptHash ?? undefined}>
-                    {openAttempt.receiptHash ? compact(openAttempt.receiptHash, 12, 8) : "-"}
-                  </dd>
-                </dl>
-              ) : (
-                <p className={styles.dim} style={{ fontSize: 12.5 }}>
-                  {openAttempt.listed
-                    ? "The service has not observed a transaction for this package on chain, so it has no state or receipt."
-                    : "The service did not list this package, so its on-chain state cannot be shown here."}
-                  {openAttempt.transactionHash ? (
-                    <> Submitted transaction: <TransactionLink domain={openAttempt.domain} hash={openAttempt.transactionHash}>{compact(openAttempt.transactionHash, 12, 8)}</TransactionLink>.</>
-                  ) : null}
-                </p>
-              )
-            ) : openLifecycle && openLifecycle.receipts.length > 0 ? (
-              <ol className={styles.timeline}>
-                {openLifecycle.receipts.map((receipt) => (
-                  <li key={receipt.receiptHashHex}>
-                    <i aria-hidden="true" />
-                    <strong>{receipt.priorState ? `${stateText(receipt.priorState)} > ` : ""}{stateText(receipt.nextState)}</strong>
-                    <span>rev {receipt.revision}</span>
-                    <small>
-                      {receipt.domain.domainId} / {receipt.evidenceGrade} / {receipt.onchainEnforced ? "onchain enforced" : "controller recorded"} / <span title={receipt.receiptHashHex}>{compact(receipt.receiptHashHex, 12, 8)}</span>
-                    </small>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className={styles.dim} style={{ fontSize: 12.5 }}>
-                {openAttempt !== undefined && !readable(openAttempt)
-                  ? `${FLOW_LABEL[openAttempt.flow]} attempts report their execution in the Trade ticket; the lifecycle read covers Solana and local conformance attempts.`
-                  : privateProvider === null
-                    ? "Receipts need the private terminal service."
-                    : "No receipts recorded yet."}
-              </p>
-            )}
-            {openAttempt?.orderHash !== undefined ? (
-              <RecoveryCoordinationLookup
-                key={openAttempt.attemptId}
-                orderHash={openAttempt.orderHash}
-                publicApiBaseUrl={publicApiBaseUrl}
-                inRecovery={openState !== null && RECOVERY_STATES.test(openState)}
-              />
-            ) : openState !== null && RECOVERY_STATES.test(openState) ? (
-              <p className={styles.readNote}>This browser&apos;s record of the package has no order hash, so recovery and coordination status cannot be bound to it here.</p>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      <section className={styles.card} aria-labelledby="advanced-orders-title">
-        <div className={styles.cardHead}>
-          <div>
-            <h2 id="advanced-orders-title">Advanced orders</h2>
-            <p>Conditional, scheduled, and TWAP orders the connected wallets own: every waiting order plus the most recent finished ones. Trigger and schedule terms stay private until the owner signs a one-time read. Cancelling needs the owner&apos;s signature.</p>
-            {advancedReveal.state !== null && advancedReveal.state.phase !== "busy" ? (
-              <p className={styles.readNote} role={advancedReveal.state.phase === "error" ? "alert" : "status"}>{advancedReveal.state.text}</p>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className={styles.ghost}
-            disabled={advancedReveal.busy || advanced.activations.length === 0}
-            onClick={() => void advancedReveal.reveal(participants)}
-          >
-            {advancedReveal.busy ? (advancedReveal.awaitingWallet ? "Confirm in your wallet" : "Reading") : "Show full terms"}
-          </button>
-        </div>
-        <div className={styles.scroll}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">Created</th>
-                <th scope="col">Kind</th>
-                <th scope="col">Source order</th>
-                <th scope="col">State</th>
-                <th scope="col" className={styles.num}>Filled / remaining</th>
-                <th scope="col">Next activation</th>
-                <th scope="col"><span className="sr-only">Advanced order actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {advanced.activations.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <div className={styles.empty}>
-                      <strong>{participants.length === 0
-                        ? "Connect a wallet"
-                        : !advanced.configured
-                          ? "Advanced orders not connected"
-                          : advanced.loading
-                            ? "Loading advanced orders"
-                            : advanced.errors.length > 0
-                              ? "Advanced orders unavailable"
-                              : "No advanced orders yet"}</strong>
-                      <p>{participants.length === 0
-                        ? "Connect a Solana or EVM wallet to list the advanced orders it owns."
-                        : !advanced.configured
-                          ? "The private terminal service is not configured, so advanced orders cannot be read."
-                          : advanced.errors.length > 0
-                            ? advanced.errors.join(" ")
-                            : "Create a conditional, scheduled, or TWAP order from a strategy order on the Trade page."}</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : advanced.activations.map((activation) => {
-                const current = advancedCancel.state?.orderHash === activation.orderHash ? advancedCancel.state : null;
-                return (
-                  <tr key={activation.orderHash}>
-                    <td className={styles.mono}>{time(activation.registeredAtMs)}</td>
-                    <td title={activation.orderHash}>
-                      {activationKind(activation)}
-                      <small className={styles.cellDetail}>{compact(activation.orderHash, 8, 6)}</small>
-                    </td>
-                    <td className={styles.mono} title={activation.sourceOrderHash ?? undefined}>
-                      {activation.sourceOrderHash === null ? "-" : compact(activation.sourceOrderHash, 10, 6)}
-                    </td>
-                    <td>
-                      <span className={statePill(activation.status)}>{stateText(activation.status)}</span>
-                      {activation.failedSlices !== null && activation.failedSlices > 0
-                        ? <small className={styles.cellDetail}>{activation.failedSlices} of {activation.attemptedSlices} slices failed</small> : null}
-                    </td>
-                    <td className={styles.num} title="Quantity in asset atoms">
-                      {activation.executedAtoms.toString()} / {(activation.quantityAtoms - activation.executedAtoms).toString()}
-                    </td>
-                    <td className={styles.dim}>{nextActivation(activation)}</td>
-                    <td>
-                      {activation.status === "WAITING" ? (
-                        <button
-                          type="button"
-                          className={styles.ghost}
-                          disabled={advancedCancel.busy || activation.attemptReserved}
-                          title={activation.attemptReserved ? "A slice is executing; cancel after it settles." : undefined}
-                          onClick={() => void advancedCancel.cancel(activation)}
-                        >
-                          {current?.phase === "busy" ? (advancedCancel.awaitingWallet ? "Confirm in your wallet" : "Cancelling") : "Cancel"}
-                        </button>
-                      ) : null}
-                      {current !== null && current.phase !== "busy" ? (
-                        <small className={styles.cellDetail} role={current.phase === "error" ? "alert" : "status"}>{current.text}</small>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {advanced.activations.length > 0 && advanced.errors.length > 0 ? (
-          <div className={styles.cardBody}>
-            {advanced.errors.map((message) => <p key={message} className={styles.readNote}>{message}</p>)}
+        {attempts.length > 0 ? (
+          <div className={styles.headActions}>
+            <button
+              type="button"
+              className={styles.ghost}
+              title="Removes this browser's record only; packages the service lists for your wallets stay."
+              onClick={() => { setOpenId(null); setProofReceiptHash(null); clearAttempts(owners); }}
+            >
+              Clear local list
+            </button>
           </div>
         ) : null}
-      </section>
+      </div>
 
-      {participants.length > 0 || bookRows.length > 0 ? (
-        <section className={styles.card} aria-labelledby="package-book-orders-title">
-          <div className={styles.cardHead}>
-            <div>
-              <h2 id="package-book-orders-title">Package book orders</h2>
-              <p>The connected wallets&apos; package-book orders as the service lists them: every resting order plus the most recent closed ones, with this browser&apos;s records the service did not list. Select one to verify its settlement allocation.</p>
-            </div>
-          </div>
-          {publicApiBaseUrl === null || bookFailures.length > 0 ? (
-            <div className={styles.cardBody}>
-              {publicApiBaseUrl === null
-                ? <p className={styles.readNote}>The public API is not configured, so only this browser&apos;s record of submitted orders is shown.</p>
-                : bookFailures.map((message) => <p key={message} className={styles.readNote}>{message} Only this browser&apos;s record is shown for that wallet.</p>)}
-            </div>
-          ) : null}
-          <div className={styles.scroll}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Recorded</th>
-                  <th scope="col">Market</th>
-                  <th scope="col">Side</th>
-                  <th scope="col" className={styles.num}>Price (ticks)</th>
-                  <th scope="col" className={styles.num}>Quantity</th>
-                  <th scope="col" className={styles.num}>Filled</th>
-                  <th scope="col" className={styles.num}>Remaining</th>
-                  <th scope="col">State</th>
-                  <th scope="col" className={styles.num} title="In the package market's clock unit">Expiry</th>
-                  <th scope="col">Package order</th>
-                  <th scope="col"><span className="sr-only">Order actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {bookRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={11}>
-                      <div className={styles.empty}>
-                        <strong>{bookLoading ? "Loading package book orders" : "No package book orders yet"}</strong>
-                        <p>Orders the connected wallets submit to a package book appear here with their fills and state.</p>
-                      </div>
-                    </td>
-                  </tr>
-                ) : bookRows.map((row) => {
-                  const order = row.service;
-                  return (
-                    <tr key={row.packageOrderId}>
-                      <td className={styles.mono}>{time(row.recordedAt)}</td>
-                      <td>{order?.packageMarketId ?? "-"}</td>
-                      <td style={order?.side ? { color: order.side === "BID" ? "var(--up)" : "var(--down)" } : undefined}>
-                        {order?.side === "BID" ? "Bid" : order?.side === "ASK" ? "Ask" : "-"}
-                      </td>
-                      <td className={styles.num}>{order?.priceTicks?.toString() ?? "-"}</td>
-                      <td className={styles.num}>{order?.quantity.toString() ?? "-"}</td>
-                      <td className={styles.num}>{order?.filledQuantity.toString() ?? "-"}</td>
-                      <td className={styles.num}>{order?.remainingQuantity.toString() ?? "-"}</td>
-                      <td>
-                        {order !== null ? (
-                          <span className={statePill(order.state)}>{stateText(order.state)}</span>
-                        ) : (
-                          <span
-                            className={styles.pill}
-                            title={listedParticipants.has(row.participantId)
-                              ? "This browser recorded the order; the service list for this wallet did not include it."
-                              : "This browser recorded the order; the service list for this wallet could not be read."}
-                          >
-                            {listedParticipants.has(row.participantId) ? "Not listed" : "Local record"}
-                          </span>
-                        )}
-                      </td>
-                      <td className={styles.num}>{order?.expiresAtValue?.toString() ?? "-"}</td>
-                      <td className={styles.mono} title={`Package order ${row.packageOrderId}; strategy order ${row.strategyOrderHash}`}>
-                        {compact(row.packageOrderId, 12, 8)}
-                        <small className={styles.cellDetail}>Strategy {compact(row.strategyOrderHash, 8, 6)}</small>
-                      </td>
-                      <td>
-                        <span className={styles.rowActions}>
-                          <button
-                            type="button"
-                            className={styles.ghost}
-                            onClick={() => setAllocationOrderId((current) => current === row.packageOrderId ? null : row.packageOrderId)}
-                          >
-                            {allocationOrderId === row.packageOrderId ? "Hide allocation" : "Verify allocation"}
-                          </button>
-                          {order?.state === "OPEN" ? (
-                            <Link
-                              href="/trade"
-                              title="Adds this order to Recent package order in the Trade ticket's strategy panel, where it can be amended or cancelled."
-                              onClick={() => recordPackageOrder({
-                                strategyOrderHash: row.strategyOrderHash,
-                                packageOrderId: row.packageOrderId,
-                                participantId: row.participantId,
-                                createdAt: row.recordedAt,
-                              })}
-                            >
-                              Amend or cancel
-                            </Link>
-                          ) : null}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {allocationOrderId !== null && bookRows.some((row) => row.packageOrderId === allocationOrderId) ? (
-            <div className={styles.cardBody}>
-              <VerifiedAllocationFacts publicApiBaseUrl={publicApiBaseUrl} packageOrderId={allocationOrderId} />
-            </div>
-          ) : null}
-        </section>
+      {privateProvider === null && attempts.length > 0 ? (
+        <p className={styles.notice}>The private terminal service is not configured, so lifecycle state cannot be read. The list below is this browser&apos;s record only.</p>
       ) : null}
+
+      <WorkspaceSections label="Activity views" sections={[
+        { id: "packages", title: "Packages", content: packagesView },
+        { id: "advanced", title: "Advanced orders", content: advancedView },
+        { id: "book", title: "Book orders", content: bookView },
+        { id: "receipts", title: "Strategy receipts", content: receiptsView },
+      ]} />
     </main>
   );
 }

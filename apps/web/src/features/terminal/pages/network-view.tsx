@@ -8,10 +8,10 @@ import { SolverMetrics } from "../pro/solver-metrics";
 import type { PrivateTerminalRuntimeHealth, RuntimeBoundaryHealth } from "../private-http-terminal-provider";
 import type { DomainId } from "../terminal-view-model";
 import { DOMAIN_META, DOMAIN_ORDER, domainHealth, domainLive, useTerminal, type HealthState } from "../shell/terminal-context";
-import t from "../trading-terminal.module.css";
 import { CrossBatchDetail } from "./cross-batch-detail";
 import { CrossDomainApprovals } from "./cross-domain-approvals";
 import { SolverEvidence } from "./solver-evidence";
+import { WorkspaceSections } from "./workspace-sections";
 import styles from "./pages.module.css";
 
 type Status = "Available" | "Checking" | "Unavailable" | "Preview";
@@ -100,11 +100,11 @@ export function NetworkView() {
     runtimeHealth.controls.lifecycleReadAvailable &&
     runtimeHealth.controls.solverQuotingAvailable;
   const stages = [
-    { label: "Local verification", state: localVerified ? "VERIFIED" : "UNKNOWN", tone: localVerified ? t.stageDone : t.stageUnknown },
-    { label: "Public testnet", state: anyTestnetLive ? "LIVE" : healthState === "unconfigured" ? "NOT CONNECTED" : "NOT LIVE", tone: anyTestnetLive ? t.stageDone : t.stageDeferred },
-    { label: "Pinned fork", state: "HARNESS READY, RPC DEPENDENT", tone: t.stageConditional },
-    { label: "Mainnet shadow", state: "SIGNERLESS READ ONLY", tone: t.stageConditional },
-    { label: "Mainnet writes", state: "PROHIBITED", tone: t.stageProhibited },
+    { label: "Local verification", state: localVerified ? "VERIFIED" : "UNKNOWN" },
+    { label: "Public testnet", state: anyTestnetLive ? "LIVE" : healthState === "unconfigured" ? "NOT CONNECTED" : "NOT LIVE" },
+    { label: "Pinned fork", state: "HARNESS READY, RPC DEPENDENT" },
+    { label: "Mainnet shadow", state: "SIGNERLESS READ ONLY" },
+    { label: "Mainnet writes", state: "PROHIBITED" },
   ];
   const serviceLabel = healthState === "unconfigured"
     ? "Local fixture"
@@ -113,7 +113,7 @@ export function NetworkView() {
     ? selectedHealth.available ? "AVAILABLE" : selectedHealth.reason ?? "UNAVAILABLE"
     : "UNKNOWN";
   const authorityFence = runtimeHealth
-    ? gateUp ? "ENFORCED AT HANDOFF" : "NOT AUTHORIZED"
+    ? gateUp ? "ENFORCED AT HANDOFF" : "Not authorized"
     : "UNKNOWN";
   const readiness = runtimeHealth?.executionReadiness ?? null;
   const selectedReadiness = readiness?.domains.find((entry) => entry.domainId === selectedMeta.domainId) ?? null;
@@ -131,89 +131,86 @@ export function NetworkView() {
         ? "NO DOMAIN SCOPE"
         : `${[...new Set(selectedIncidentScopes.map((entry) => entry.state))].join(", ")}${selectedIncidentScopes.some((entry) => !entry.evidenceFresh) ? " (STALE EVIDENCE)" : ""}`;
   const incidentPermissions = selectedIncidentScopes.length === 0
-    ? "NOT AVAILABLE"
+    ? "Not available"
     : selectedIncidentScopes.some((entry) => !entry.evidenceFresh)
       ? "ENTRY BLOCKED, EXIT UNVERIFIED"
     : `ENTRY ${selectedIncidentScopes.every((entry) => entry.entryAllowed) ? "ALLOWED" : "BLOCKED"}, EXIT ${selectedIncidentScopes.every((entry) => entry.exitAllowed) ? "ALLOWED" : "BLOCKED"}`;
 
-  return (
-    <main className={styles.page}>
-      <div className={styles.pageHead}>
-        <div>
-          <h1>Network</h1>
-          <p>Execution readiness on each chain, how far each environment has been promoted, and solver performance. Only observed controls are shown; missing proof stays unavailable.</p>
-        </div>
-        <div className={styles.headActions}>
-          <span className={healthState === "ok" ? styles.pillOk : healthState === "unavailable" ? styles.pillWarn : styles.pill}>{serviceLabel}</span>
-          {healthState !== "unconfigured" ? (
-            <button
-              type="button"
-              className={styles.ghost}
-              disabled={healthState === "checking" || pooledClearings.isFetching || nativeClearings.isFetching}
-              onClick={() => {
-                refreshHealth();
-                void pooledClearings.refetch();
-                void nativeClearings.refetch();
-              }}
-            >
-              Refresh
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      <div className={styles.chainGrid} role="group" aria-label="Execution domains">
-        {DOMAIN_ORDER.map((domain) => {
-          const meta = DOMAIN_META[domain];
-          const health = domainHealth(domain, runtimeHealth);
-          const cardGateUp = domainGateUp(domain, runtimeHealth);
-          const status = statusOf(healthState, health, cardGateUp);
-          const selected = domain === selectedDomain;
-          return (
-            <button
-              key={domain}
-              type="button"
-              className={selected ? `${styles.chainCard} ${styles.chainCardOn}` : styles.chainCard}
-              aria-pressed={selected}
-              onClick={() => setSelectedDomain(domain)}
-            >
-              <span className={styles.chainCardHead}>
-                <ChainIcon chain={domain} size={28} />
-                <span className={styles.chainCell}>
-                  <span>
+  const domains = (
+    <>
+      <div className={styles.networkOverview}>
+        <section className={styles.card} aria-labelledby="execution-domains-title">
+          <div className={styles.cardHead}><h2 id="execution-domains-title">Execution domains</h2></div>
+          <div role="group" aria-label="Select an execution domain">
+            {DOMAIN_ORDER.map((domain) => {
+              const meta = DOMAIN_META[domain];
+              const health = domainHealth(domain, runtimeHealth);
+              const status = statusOf(healthState, health, domainGateUp(domain, runtimeHealth));
+              return (
+                <button
+                  key={domain}
+                  type="button"
+                  className={styles.domainRow}
+                  aria-pressed={domain === selectedDomain}
+                  onClick={() => setSelectedDomain(domain)}
+                >
+                  <ChainIcon chain={domain} size={24} />
+                  <span className={styles.domainName}>
                     <strong>{meta.label}</strong>
                     <small>{meta.network}</small>
                   </span>
-                </span>
-                <span className={pillFor(status)}>{status}</span>
-              </span>
-              <p>{blockerOf(healthState, health, domain, cardGateUp)}</p>
-              <dl className={styles.facts}>
-                <dt>Runtime</dt><dd>{meta.runtime}</dd>
-                <dt>Settlement</dt><dd title={meta.settlementClass}>{meta.settlement}</dd>
-                <dt>Mode</dt><dd>{meta.executionMode}</dd>
-              </dl>
-            </button>
-          );
-        })}
+                  <span className={pillFor(status)}>{status}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section className={styles.card} aria-labelledby="ledger-title">
+          <div className={styles.cardHead}>
+            <ChainIcon chain={selectedDomain} size={16} />
+            <h2 id="ledger-title">{selectedMeta.label} evidence</h2>
+          </div>
+          <p className={styles.domainStatus}>{blockerOf(healthState, domainHealth(selectedDomain, runtimeHealth), selectedDomain, domainGateUp(selectedDomain, runtimeHealth))}</p>
+          <dl className={`${styles.facts} ${styles.cardBody}`}>
+            <dt>Network</dt><dd>{selectedMeta.network}</dd>
+            <dt>Runtime</dt><dd>{selectedMeta.runtime}</dd>
+            <dt>Settlement</dt><dd>{selectedMeta.settlement}</dd>
+            <dt>Mode</dt><dd>{selectedMeta.executionMode}</dd>
+            <dt>Settlement class</dt><dd className={styles.mono} title={selectedMeta.settlementClass}>{selectedMeta.settlementClass}</dd>
+            <dt>Execution policy hash</dt><dd className={styles.mono}>{readiness?.policyHash ?? "Not published"}</dd>
+            <dt>Latest approval hash</dt><dd className={styles.mono}>{latestAuthorization?.decisionHash ?? "No approval recorded"}</dd>
+            <dt>Authorized today</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.authorizedPrincipalAtomsToday} ${selectedReadiness.quoteAssetId} atoms` : "Not authorized"}</dd>
+            <dt>Per operation cap</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.maxPrincipalAtomsPerOperation} ${selectedReadiness.quoteAssetId} atoms` : "Not authorized"}</dd>
+            <dt>Recovery loss cap</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.maxRecoveryLossAtomsPerOperation} ${selectedReadiness.quoteAssetId} atoms` : "Not authorized"}</dd>
+            <dt>Authority fence</dt><dd className={styles.mono}>{authorityFence}</dd>
+            <dt>Dependencies</dt><dd className={styles.mono} title={dependencyStatus}>{dependencyStatus}</dd>
+            <dt>Incident state</dt><dd className={styles.mono}>{incidentState}</dd>
+            {selectedIncidentScopes.some(entry => entry.qualificationPolicy === 'OWNER_APPROVED_TESTNET') ? <>
+              <dt>Qualification policy</dt><dd>Owner-approved testnet</dd>
+              <dt>Independent review</dt><dd>Not provided</dd>
+            </> : null}
+            <dt>Incident permissions</dt><dd className={styles.mono}>{incidentPermissions}</dd>
+            <dt>Incident evidence</dt><dd className={styles.mono}>{newestIncidentEvidence?.evidenceCommitment ?? "Not available"}</dd>
+          </dl>
+        </section>
       </div>
-
       <section className={styles.card} aria-labelledby="promotion-title">
         <div className={styles.cardHead}>
           <h2 id="promotion-title">Promotion boundary</h2>
-          <p>Where each environment stands. Nothing is promoted without its evidence.</p>
         </div>
-        <ol className={t.stageRail} aria-label="Environment promotion boundary">
-          {stages.map((stage, index) => (
-            <li key={stage.label} className={stage.tone}>
-              <span className={t.stageIndex}>{String(index + 1).padStart(2, "0")}</span>
+        <ol className={styles.promotionRail} aria-label="Environment promotion boundary">
+          {stages.map((stage) => (
+            <li key={stage.label}>
               <strong>{stage.label}</strong>
               <small>{stage.state}</small>
             </li>
           ))}
         </ol>
       </section>
-
+    </>
+  );
+  const clearing = (
+    <>
       <section className={styles.card} aria-labelledby="pooled-clearing-title">
         <div className={styles.cardHead}>
           <h2 id="pooled-clearing-title">Pooled cross-batch clearing</h2>
@@ -351,8 +348,10 @@ export function NetworkView() {
           </div>
         )}
       </section>
-
-      <div className={styles.split}>
+    </>
+  );
+  const solvers = (
+    <>
         <section className={styles.card} aria-labelledby="solvers-title">
           <div className={styles.cardHead}>
             <h2 id="solvers-title">Solvers</h2>
@@ -363,32 +362,6 @@ export function NetworkView() {
           </div>
         </section>
 
-        <section className={styles.card} aria-labelledby="ledger-title">
-          <div className={styles.cardHead}>
-            <ChainIcon chain={selectedDomain} size={16} />
-            <h2 id="ledger-title">{selectedMeta.label} evidence</h2>
-          </div>
-          <dl className={`${styles.facts} ${styles.cardBody}`}>
-            <dt>Network</dt><dd>{selectedMeta.network}</dd>
-            <dt>Settlement class</dt><dd className={styles.mono} title={selectedMeta.settlementClass}>{selectedMeta.settlementClass}</dd>
-            <dt>Execution policy hash</dt><dd className={styles.mono}>{readiness?.policyHash ?? "NOT PUBLISHED"}</dd>
-            <dt>Latest approval hash</dt><dd className={styles.mono}>{latestAuthorization?.decisionHash ?? "NO APPROVAL RECORDED"}</dd>
-            <dt>Authorized today</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.authorizedPrincipalAtomsToday} ${selectedReadiness.quoteAssetId} atoms` : "NOT AUTHORIZED"}</dd>
-            <dt>Per operation cap</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.maxPrincipalAtomsPerOperation} ${selectedReadiness.quoteAssetId} atoms` : "NOT AUTHORIZED"}</dd>
-            <dt>Recovery loss cap</dt><dd className={styles.mono}>{selectedReadiness ? `${selectedReadiness.maxRecoveryLossAtomsPerOperation} ${selectedReadiness.quoteAssetId} atoms` : "NOT AUTHORIZED"}</dd>
-            <dt>Authority fence</dt><dd className={styles.mono}>{authorityFence}</dd>
-            <dt>Dependencies</dt><dd className={styles.mono} title={dependencyStatus}>{dependencyStatus}</dd>
-            <dt>Incident state</dt><dd className={styles.mono}>{incidentState}</dd>
-            {selectedIncidentScopes.some(entry => entry.qualificationPolicy === 'OWNER_APPROVED_TESTNET') ? <>
-              <dt>Qualification policy</dt><dd>Owner-approved testnet</dd>
-              <dt>Independent review</dt><dd>Not provided</dd>
-            </> : null}
-            <dt>Incident permissions</dt><dd className={styles.mono}>{incidentPermissions}</dd>
-            <dt>Incident evidence</dt><dd className={styles.mono}>{newestIncidentEvidence?.evidenceCommitment ?? "NOT AVAILABLE"}</dd>
-          </dl>
-        </section>
-      </div>
-
       <section className={styles.card} aria-labelledby="solver-evidence-title">
         <div className={styles.cardHead}>
           <h2 id="solver-evidence-title">Solver capacity and qualification</h2>
@@ -396,7 +369,41 @@ export function NetworkView() {
         </div>
         <SolverEvidence baseUrl={publicApiBaseUrl} />
       </section>
-      <CrossDomainApprovals />
+    </>
+  );
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.pageHead}>
+        <div>
+          <h1>Network</h1>
+          <p>Execution readiness, clearing, and solver evidence.</p>
+        </div>
+        <div className={styles.headActions}>
+          <span className={healthState === "ok" ? styles.pillOk : healthState === "unavailable" ? styles.pillWarn : styles.pill}>{serviceLabel}</span>
+          {healthState !== "unconfigured" ? (
+            <button
+              type="button"
+              className={styles.ghost}
+              disabled={healthState === "checking" || pooledClearings.isFetching || nativeClearings.isFetching}
+              onClick={() => {
+                refreshHealth();
+                void pooledClearings.refetch();
+                void nativeClearings.refetch();
+              }}
+            >
+              Refresh
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <WorkspaceSections label="Network views" sections={[
+        { id: "domains", title: "Execution domains", content: domains },
+        { id: "clearing", title: "Clearing", content: clearing },
+        { id: "solvers", title: "Solvers", content: solvers },
+        { id: "approvals", title: "Approvals", content: <CrossDomainApprovals /> },
+      ]} />
     </main>
   );
 }

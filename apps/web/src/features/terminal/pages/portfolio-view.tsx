@@ -27,6 +27,7 @@ import { StrategyEntryManager, StrategyLifecycleManager } from "./strategy-lifec
 import { StrategyNovation } from "./strategy-novation";
 import { usePositions } from "./use-positions";
 import { GAS_FAUCETS, TEST_USDC_GRANT, useTestUsdcFaucets } from "./use-test-usdc";
+import { WorkspaceSections } from "./workspace-sections";
 import styles from "./pages.module.css";
 
 const POSITION_COLUMNS = ["Package", "Chain", "Size", "Entry notional", "State", ""];
@@ -191,40 +192,7 @@ export function PortfolioView() {
     return text ? [{ domain, text, error: faucet.error !== null && faucet.busy === null, hash: faucet.hash }] : [];
   });
 
-  return (
-    <main className={styles.page}>
-      <div className={styles.pageHead}>
-        <div>
-          <h1>Portfolio</h1>
-          <p>Balances, open packages, and your trading accounts across test networks. Balance reads need no signature. Claims, approvals, cash-market trades, and optional test-pool actions each require your explicit wallet approval.</p>
-        </div>
-        <div className={styles.headActions}><Link href="/events">Market events</Link><Link href="#prediction-holdings">Prediction positions</Link>
-          <Link href="/markets?view=perps#naryx-test-perp">SOL perp position</Link><Link href="#testnet-credit">Credit</Link></div>
-      </div>
-
-      <div className={styles.summary}>
-        <div>
-          <span>Testnet USDC</span>
-          <strong>{usdcTotal !== null ? `$${usdcTotal}` : "-"}</strong>
-          <small>{usdcPartial ? "Partial: some balances not read" : "Solana, Base, and Arbitrum accounts"}</small>
-        </div>
-        <div>
-          <span>Open packages</span>
-          <strong>{(positionsLoading || strategyPositions.loading) && positions.length + strategyPositions.positions.length === 0 ? "-" : positions.length + strategyPositions.positions.length}</strong>
-          <small>{unreadable.length > 0 || strategyPositions.unreadable.length > 0 ? "Some sources could not be read" : "Read from each network and the strategy store"}</small>
-        </div>
-        <div>
-          <span>Packages started here</span>
-          <strong>{attemptsOf(attempts, [solanaAddress, evmAddress].filter((owner): owner is string => owner !== null)).length}</strong>
-          <small><Link href="/activity">View activity</Link></small>
-        </div>
-        <div>
-          <span>Accounts connected</span>
-          <strong>{connectedCount} of 2</strong>
-          <small>Solana and one EVM account</small>
-        </div>
-      </div>
-
+  const balancesPanel = (
       <section className={styles.card} aria-labelledby="balances-title">
         <div className={styles.cardHead}>
           <h2 id="balances-title">Balances</h2>
@@ -323,7 +291,8 @@ export function PortfolioView() {
           </div>
         ) : null}
       </section>
-
+  );
+  const positionsPanel = (
       <section className={styles.card} aria-labelledby="positions-title">
         <div className={styles.cardHead}>
           <h2 id="positions-title">Positions</h2>
@@ -405,7 +374,8 @@ export function PortfolioView() {
         </div>
         <StrategyPositionsTable state={strategyPositions} />
       </section>
-
+  );
+  const clearingPanel = (
       <section className={styles.card} aria-labelledby="portfolio-intelligence-title">
         <div className={styles.cardHead}>
           <h2 id="portfolio-intelligence-title">Clearing intelligence</h2>
@@ -519,27 +489,8 @@ export function PortfolioView() {
           </table>
         </div>
       </section>
-
-      <PortfolioEvents rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
-      <PredictPositions baseUrl={publicApiBaseUrl} />
-      <AaveTestnetCredit />
-      <PortfolioScenarioLab rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
-
-      <RiskDomainsCard baseUrl={publicApiBaseUrl} ids={riskDomainIds} clearingDomains={clearing.domains} />
-
-      <NativeCashMarkets />
-      <HyperliquidTestPool baseUrl={publicApiBaseUrl} />
-      <NativeClearingCard state={clearing} connected={connectedCount > 0} />
-
-      <Suspense fallback={null}>
-        <StrategyManagement
-          baseUrl={publicApiBaseUrl}
-          connected={connectedCount > 0}
-          strategies={intelligence.rows}
-          refresh={intelligence.refresh}
-        />
-      </Suspense>
-
+  );
+  const termsPanel = (
       <section className={styles.card} aria-labelledby="account-terms-title">
         <div className={styles.cardHead}>
           <ChainIcon chain={selectedDomain} size={16} />
@@ -568,6 +519,81 @@ export function PortfolioView() {
           ))}
         </dl>
       </section>
+  );
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.pageHead}>
+        <div>
+          <h1>Portfolio</h1>
+          <p>Balances and open positions across your testnet accounts.</p>
+        </div>
+        <nav className={styles.headActions} aria-label="Portfolio shortcuts">
+          <Link className={styles.ghost} href="/activity">Activity</Link>
+          <Link className={styles.ghost} href="/markets?view=perps#naryx-test-perp">SOL perpetual</Link>
+          <Link className={styles.ghost} href="#prediction-holdings">Predictions</Link>
+          <Link className={styles.ghost} href="#testnet-credit">Credit</Link>
+        </nav>
+      </div>
+
+      <div className={styles.summary}>
+        <div>
+          <span>Testnet USDC</span>
+          <strong>{usdcTotal !== null ? `$${usdcTotal}` : "-"}</strong>
+          <small>{usdcPartial ? "Partial: some balances not read" : "Solana, Base, and Arbitrum accounts"}</small>
+        </div>
+        <div>
+          <span>Open packages</span>
+          <strong>{(positionsLoading || strategyPositions.loading) && positions.length + strategyPositions.positions.length === 0 ? "-" : positions.length + strategyPositions.positions.length}</strong>
+          <small>{unreadable.length > 0 || strategyPositions.unreadable.length > 0 ? "Some sources could not be read" : "Read from each network and the strategy store"}</small>
+        </div>
+        <div>
+          <span>Local package attempts</span>
+          <strong>{attemptsOf(attempts, [solanaAddress, evmAddress].filter((owner): owner is string => owner !== null)).length}</strong>
+          <small>For connected wallets</small>
+        </div>
+        <div>
+          <span>Accounts connected</span>
+          <strong>{connectedCount} of 2</strong>
+          <small>Solana and one EVM account</small>
+        </div>
+      </div>
+
+      <div className={styles.portfolioOverview}>
+        {balancesPanel}
+        {positionsPanel}
+      </div>
+
+      <Suspense fallback={null}>
+        <StrategyManagement
+          baseUrl={publicApiBaseUrl}
+          connected={connectedCount > 0}
+          strategies={intelligence.rows}
+          refresh={intelligence.refresh}
+        />
+      </Suspense>
+
+      <div className={styles.portfolioServices}>
+        <PredictPositions baseUrl={publicApiBaseUrl} />
+        <AaveTestnetCredit />
+      </div>
+
+      <WorkspaceSections label="Portfolio tools" sections={[
+        { id: "risk", title: "Risk", content: <>
+          <PortfolioEvents rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
+          <PortfolioScenarioLab rows={intelligence.rows} baseUrl={publicApiBaseUrl} />
+          <RiskDomainsCard baseUrl={publicApiBaseUrl} ids={riskDomainIds} clearingDomains={clearing.domains} />
+        </> },
+        { id: "clearing", title: "Clearing", content: <>
+          {clearingPanel}
+          <NativeClearingCard state={clearing} connected={connectedCount > 0} />
+        </> },
+        { id: "accounts", title: "Account tools", content: <>
+          <NativeCashMarkets />
+          <HyperliquidTestPool baseUrl={publicApiBaseUrl} />
+          {termsPanel}
+        </> },
+      ]} />
     </main>
   );
 }
