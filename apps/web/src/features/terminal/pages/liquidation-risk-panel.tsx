@@ -11,7 +11,7 @@ import {
   type WorkspacePerpCandle,
 } from "@naryx/sdk";
 import { useMemo, useState } from "react";
-import styles from "./market-workspace.module.css";
+import ticket from "./liquidation-risk-panel.module.css";
 
 const HORIZONS = [["1h", 3_600], ["4h", 14_400], ["24h", 86_400], ["7d", 604_800]] as const;
 const LEVERAGE = /^[1-9]\d{0,2}(?:\.\d{1,2})?$/;
@@ -74,34 +74,39 @@ export function LiquidationRiskPanel({ market, mark, candles }: {
 
   const distance = result?.liquidation && mark ? (fromE8(result.liquidation) - mark) / mark * 100 : null;
 
-  return <section className={styles.panel} aria-labelledby="liquidation-risk-title">
-    <div className={styles.panelHead}><h2 id="liquidation-risk-title">Liquidation risk and refund cover</h2><span>{market.symbol} / Model estimate</span></div>
-    <div className={styles.catalogueTools}>
-      <div className={styles.segments} role="group" aria-label="Side">
-        <button type="button" aria-pressed={side === "up"} onClick={() => setSide("up")}>Long</button>
-        <button type="button" aria-pressed={side === "down"} onClick={() => setSide("down")}>Short</button>
+  const row = (label: string, value: string, tone?: string) => <div><dt>{label}</dt><dd className={tone}>{value}</dd></div>;
+  return <section className={ticket.ticket} aria-labelledby="liquidation-risk-title">
+    <div className={ticket.head}><h2 id="liquidation-risk-title">Liquidation and refund cover</h2><span>Estimate</span></div>
+    <div className={ticket.body}>
+      <div className={ticket.sides} role="group" aria-label="Side">
+        <button type="button" aria-pressed={side === "up"} className={ticket.long} onClick={() => setSide("up")}>Long</button>
+        <button type="button" aria-pressed={side === "down"} className={ticket.short} onClick={() => setSide("down")}>Short</button>
       </div>
-      <label className={styles.field}>Leverage (1x to {maxLeverage}x) <input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /></label>
-      <label className={styles.field}>Margin (USD) <input value={margin} inputMode="decimal" maxLength={16} onChange={(event) => setMargin(event.target.value)} /></label>
-      <div className={styles.segments} role="group" aria-label="Horizon">
+      <label className={ticket.field}><span>Margin</span><div><input value={margin} inputMode="decimal" maxLength={16} onChange={(event) => setMargin(event.target.value)} /><em>USD</em></div></label>
+      <label className={ticket.field}><span>Leverage <small>up to {maxLeverage}x</small></span><div><input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /><em>x</em></div></label>
+      <div className={ticket.chips} role="group" aria-label="Leverage presets">
+        {[2, 5, 10, 20].filter((value) => value <= maxLeverage).map((value) => <button key={value} type="button" aria-pressed={leverage === String(value)} onClick={() => setLeverage(String(value))}>{value}x</button>)}
+      </div>
+      <div className={ticket.field}><span>Cover window</span></div>
+      <div className={ticket.chips} role="group" aria-label="Horizon">
         {HORIZONS.map(([label, seconds]) => <button key={label} type="button" aria-pressed={horizon === seconds} onClick={() => setHorizon(seconds)}>{label}</button>)}
       </div>
+      {!valid ? <p className={ticket.note}>{mark === null ? "Waiting for a live mark price." : `Enter leverage between 1x and ${maxLeverage}x and a positive margin.`}</p> : null}
+      {result ? <dl className={ticket.summary}>
+        {row("Entry (mark)", mark?.toLocaleString(undefined, { maximumFractionDigits: 6 }) ?? "-")}
+        {row("Position size", leverageValue && marginValue ? `$${(leverageValue * marginValue).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "-")}
+        {row("Liquidation price", result.liquidation === null ? "None" : fromE8(result.liquidation).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
+        {row("Distance", distance === null ? "-" : `${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`)}
+        {row("Volatility", volatility === null ? "Not enough data" : `${(volatility * 100).toFixed(1)}% a year`)}
+        {row(`Chance of liquidation, ${HORIZONS.find(([, seconds]) => seconds === horizon)?.[0]}`, result.probability === null ? "-" : `${(result.probability * 100).toFixed(2)}%`,
+          result.probability !== null && result.probability > 0.2 ? ticket.down : undefined)}
+        {row("Refund cover premium", result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`)}
+        {row("Cover level", result.level === null ? "-" : fromE8(result.level).toLocaleString(undefined, { maximumFractionDigits: 6 }))}
+        {row("Lose if liquidated, with cover", result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`)}
+        {row("Lose if liquidated, without", marginValue === null ? "-" : `$${marginValue.toFixed(2)}`, ticket.down)}
+      </dl> : null}
+      <p className={ticket.note}>Touch probability over the window from last week&apos;s hourly volatility. The cover pays your margin back if the
+        level is touched, and any liquidating price must touch it first. Estimate only, not an offer.</p>
     </div>
-    {!valid ? <p className={styles.notice}>{mark === null ? "Waiting for a live mark price." : `Enter leverage between 1x and ${maxLeverage}x and a positive margin.`}</p> : null}
-    {result ? <dl className={styles.stats}>
-      <div><dt>Entry (mark)</dt><dd>{mark?.toLocaleString(undefined, { maximumFractionDigits: 6 })}</dd></div>
-      <div><dt>Liquidation price</dt><dd>{result.liquidation === null ? "None" : fromE8(result.liquidation).toLocaleString(undefined, { maximumFractionDigits: 6 })}</dd></div>
-      <div><dt>Distance</dt><dd>{distance === null ? "-" : `${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`}</dd></div>
-      <div><dt>Realized volatility</dt><dd>{volatility === null ? "Not enough candles" : `${(volatility * 100).toFixed(1)}% a year`}</dd></div>
-      <div><dt>Chance of liquidation ({HORIZONS.find(([, seconds]) => seconds === horizon)?.[0]})</dt>
-        <dd className={result.probability !== null && result.probability > 0.2 ? styles.down : undefined}>{result.probability === null ? "-" : `${(result.probability * 100).toFixed(2)}%`}</dd></div>
-      <div><dt>Refund cover premium</dt><dd>{result.premium === null ? "-" : `$${(Number(result.premium) / 1e6).toFixed(2)}`}</dd></div>
-      <div><dt>Worst case with cover</dt><dd>{result.premium === null ? "-" : `-$${(Number(result.premium) / 1e6).toFixed(2)} if liquidated`}</dd></div>
-      <div><dt>Cover level</dt><dd>{result.level === null ? "-" : `${fromE8(result.level).toLocaleString(undefined, { maximumFractionDigits: 6 })} (proven)`}</dd></div>
-    </dl> : null}
-    <p className={styles.caption}>Liquidation uses the venue maintenance ratio at max leverage applied to entry notional. The chance of liquidation is the
-      probability that price touches the cover level within the horizon under a driftless lognormal model with volatility from the last week of
-      hourly closes; closed-session hours lower the estimate for stocks. The refund cover pays back the margin if the level is touched, and the cover
-      level is checked so that any liquidating price must touch it first. Estimates only, not an offer.</p>
   </section>;
 }

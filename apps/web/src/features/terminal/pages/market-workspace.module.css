@@ -103,7 +103,7 @@
 }
 
 .segments button { flex: 1; }
-.segments button[aria-pressed="true"], .actionRow button[aria-pressed="true"] { border-color: var(--yellow-edge); color: var(--yellow); }
+.segments button[aria-pressed="true"], .actionRow button[aria-pressed="true"] { border-color: var(--line-strong); background: var(--panel-raised); color: var(--text-primary); }
 .checkbox, .marketSelect { color: var(--text-secondary); font-size: 12px; }
 .checkbox input { margin-right: 5px; }
 .marketSelect select { width: min(100%, 460px); }
