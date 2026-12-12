@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WorkspaceHeadline, WorkspaceOutcomeMarket } from "@naryx/sdk";
 import { useTerminal, type TerminalNotice } from "../shell/terminal-context";
+import { useClientClock } from "../transaction-status";
 import styles from "./market-workspace.module.css";
 
 type Action = "event" | "spot" | "credit";
@@ -78,10 +79,11 @@ export function EventAlertControls({ id, title, releaseAtMs, eventId, series }: 
   const action = actionInput ?? alert?.action ?? "event";
   const onPublication = publicationInput ?? alert?.releaseSeries !== undefined;
   const asks = releaseAtMs === null && /^(?:[1-9]|[1-9]\d)$/.test(threshold) ? Number(threshold) * 10_000 : null;
-  const canSave = releaseAtMs === null ? asks !== null : releaseAtMs > Date.now();
+  const now = useClientClock();
+  const canSave = releaseAtMs === null ? asks !== null : now !== null && releaseAtMs > now;
   return <form className={styles.predictControls} onSubmit={(event) => {
     event.preventDefault();
-    if (canSave) save({ id, eventId, action, title: title.slice(0, 240), dueAtMs: releaseAtMs, askAtMostMicros: asks, firedAtMs: null,
+    if (canSave && (releaseAtMs === null || releaseAtMs > Date.now())) save({ id, eventId, action, title: title.slice(0, 240), dueAtMs: releaseAtMs, askAtMostMicros: asks, firedAtMs: null,
       ...(series && onPublication ? { releaseSeries: series } : {}) });
   }}>
     {releaseAtMs === null ? <label className={styles.field}>YES ask at or below (cents)

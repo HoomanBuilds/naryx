@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { DomainId } from "./terminal-view-model";
 import shellStyles from "./shell/shell.module.css";
 
@@ -27,6 +27,21 @@ export function refreshOnReturn(refresh: () => void): () => void {
   };
   document.addEventListener("visibilitychange", onVisible);
   return () => document.removeEventListener("visibilitychange", onVisible);
+}
+
+export function useClientClock(intervalMs = 1_000): number | null {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, intervalMs);
+    const stopReturnRefresh = refreshOnReturn(tick);
+    return () => {
+      window.clearInterval(timer);
+      stopReturnRefresh();
+    };
+  }, [intervalMs]);
+  return now;
 }
 
 // Observation keys an open Trade ticket is polling itself, so the shell watcher does not read them twice.

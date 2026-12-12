@@ -7,6 +7,7 @@ import { useWalletModal } from "@/features/wallet/wallet-modal";
 import { getLiquidityQuote, getOutcomeQuote, reviewLiquidityTransaction, reviewOutcomeTransaction,
   type LiquidityAction, type LiquidityQuote, type OutcomeAction, type OutcomeQuote } from "./predict-wallet-flow";
 import { useMarketWorkspace } from "./use-market-workspace";
+import { useClientClock } from "../transaction-status";
 import styles from "./market-workspace.module.css";
 
 type Market = { address: string; authority: string; title: string; rules: string; closeAtMs: number; outcome: string | null;
@@ -101,7 +102,8 @@ function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: 
   useEffect(() => { current.current = true; return () => { current.current = false; }; }, []);
   const atoms = action === "claim" ? "0" : amountMicros(size);
   const outcome = position.data?.outcome ?? market.outcome;
-  const open = outcome === null && Date.now() < market.closeAtMs;
+  const now = useClientClock();
+  const open = outcome === null && now !== null && now < market.closeAtMs;
   const winning = outcome === "yes" ? position.data?.yesMicros : outcome === "no" ? position.data?.noMicros : null;
   const claimable = !!winning && /^[1-9]\d*$/.test(winning);
   const actions: OutcomeAction[] = protection ? open ? [protection.side === "yes" ? "buyYes" : "buyNo"] : []
@@ -118,6 +120,7 @@ function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: 
     setError(null);
     setQuote(null);
     try {
+      if (selectedAction !== "claim" && Date.now() >= market.closeAtMs) throw new Error("This market has closed.");
       setQuote(await getOutcomeQuote(baseUrl, { market: market.address, owner, action: selectedAction, amountMicros: selectedAtoms, minOutMicros: null }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Quote unavailable"); }
     finally { lock.current = false; setBusy(false); }
@@ -129,6 +132,7 @@ function PredictMarketTicket({ baseUrl, market, owner, protection }: { baseUrl: 
     setBusy(true);
     setError(null);
     try {
+      if (selectedAction !== "claim" && Date.now() >= market.closeAtMs) throw new Error("This market has closed.");
       if (Date.now() >= quote.expiresAtMs) throw new Error("This quote expired. Request a fresh preview.");
       const prepared = await getOutcomeQuote(baseUrl, { market: market.address, owner, action: quote.action,
         amountMicros: quote.inputMicros, minOutMicros: quote.minOutMicros });
@@ -210,7 +214,8 @@ function PredictLiquidityTicket({ baseUrl, market, owner, openTrade }: { baseUrl
   const no = BigInt(position.data?.noMicros ?? "0");
   const maximumPair = yes < no ? yes : no;
   const outcome = position.data?.outcome ?? market.outcome;
-  const open = outcome === null && Date.now() < market.closeAtMs;
+  const now = useClientClock();
+  const open = outcome === null && now !== null && now < market.closeAtMs;
   const actions: LiquidityAction[] = [];
   if (open) actions.push("deposit");
   if (hasShares && outcome === null) actions.push("withdraw");
@@ -226,6 +231,7 @@ function PredictLiquidityTicket({ baseUrl, market, owner, openTrade }: { baseUrl
     setBusy(true);
     setError(null);
     try {
+      if (selected === "deposit" && Date.now() >= market.closeAtMs) throw new Error("This market has closed.");
       if (!sign) {
         setQuote(null);
         setQuote(await getLiquidityQuote(baseUrl, { market: market.address, owner, action: selected, amountAtoms: atoms }));
@@ -290,8 +296,9 @@ export function PredictEventProtection({ baseUrl, eventId, marketId, side, loss 
   const owner = useSolanaWallet().selectedAccount?.address;
   const modal = useWalletModal();
   const [selected, select] = useState<string | null>(null);
+  const now = useClientClock();
   const linked = (markets.data?.markets ?? []).filter((market) => market.referenceEventId === eventId && market.referenceMarketId === marketId
-    && market.outcome === null && Date.now() < market.closeAtMs);
+    && market.outcome === null && now !== null && now < market.closeAtMs);
   const market = selected === null ? linked[0] : linked.find((entry) => entry.address === selected);
   if (!baseUrl || markets.error) return <p className={styles.notice}>Devnet protection quotes are unavailable.</p>;
   if (markets.loading) return <p className={styles.caption}>Looking for an approved Devnet hedge.</p>;
@@ -357,6 +364,7 @@ export function PredictDevnetTrading({ baseUrl, referenceEventId, initialMarket,
 export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
   const owner = useSolanaWallet().selectedAccount?.address ?? null;
   const modal = useWalletModal();
+  const now = useClientClock();
   const path = owner ? `/v1/workspace/predict/positions?${new URLSearchParams({ owner })}` : null;
   const { data, error, loading } = useMarketWorkspace<{ positions: (Market & Omit<Position, "collateralMicros">)[]; unavailableMarkets: number }>(baseUrl, path, 25_000);
   return <section className={styles.panel} aria-labelledby="prediction-holdings">
@@ -367,7 +375,7 @@ export function PredictPositions({ baseUrl }: { baseUrl: string | null }) {
     {owner && data && !data.positions.length && !data.unavailableMarkets ? <p className={styles.caption}>No outcome tokens in the approved markets.</p> : null}
     {owner ? data?.positions.map((row) => {
       const claimable = row.outcome === "yes" ? /^[1-9]\d*$/.test(row.yesMicros) : row.outcome === "no" && /^[1-9]\d*$/.test(row.noMicros);
-      const open = row.outcome === null && Date.now() < row.closeAtMs;
+      const open = row.outcome === null && now !== null && now < row.closeAtMs;
       const link = new URLSearchParams({ predict: row.address, ...(row.referenceEventId ? { event: row.referenceEventId } : {}),
         ...(row.referenceMarketId ? { outcome: row.referenceMarketId } : {}) });
       const lp = !!row.liquidityShares && /^[1-9]\d*$/.test(row.liquidityShares);
