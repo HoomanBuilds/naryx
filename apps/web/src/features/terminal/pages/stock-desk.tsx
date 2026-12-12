@@ -14,6 +14,8 @@ import {
   STOCK_RELAY_ABI,
   STOCK_SIDE,
   STOCK_TOKEN_ABI,
+  STOCK_VAULT_ABI,
+  STOCK_VAULT_REGISTRY_ABI,
   stockSymbol,
   TEST_USDC_ABI,
   TOUCH_COVER_ABI,
@@ -49,7 +51,8 @@ function deploymentFromEnv(): StockDeployment | null {
     const tickers = value.tickers.filter((ticker): ticker is string => typeof ticker === "string" && /^[A-Z0-9]{1,31}$/.test(ticker));
     if (tickers.length === 0) return null;
     const addresses = Object.fromEntries(keys.map((key) => [key, getAddress(value[key] as string)])) as Record<(typeof keys)[number], Address>;
-    return { chainId: EVM_CHAINS.stocks.id, tickers, ...addresses };
+    const registry = typeof value.vaultRegistry === "string" && ADDRESS.test(value.vaultRegistry) ? getAddress(value.vaultRegistry) : undefined;
+    return { chainId: EVM_CHAINS.stocks.id, tickers, ...addresses, ...(registry ? { vaultRegistry: registry } : {}) };
   } catch {
     return null;
   }
@@ -323,10 +326,115 @@ function DeskBody({ deployment, account }: { deployment: StockDeployment; accoun
         </tr>;
       })}</tbody>
     </table></div> : null}
+    {data && deployment.vaultRegistry ? <EarnPanel key={`earn:${ticker}`} registry={deployment.vaultRegistry} account={account} ticker={ticker}
+      token={data.token} busy={busy !== null} run={run} send={send} ensureAllowance={ensureAllowance} /> : null}
     <p className={styles.caption}>Test stocks are fully backed by the issuer&apos;s USDC reserve at the relay mark. Isolated perps settle against a liquidity
       pool; refund cover pays back the margin if the price touches a level the contract proves every liquidation must cross first. Testnet only;
       not available to US persons.</p>
   </>;
+}
+
+type Send = (label: string, to: Address, abi: Abi, functionName: string, args: readonly unknown[]) => Promise<void>;
+
+function EarnPanel({ registry, account, ticker, token, busy, run, send, ensureAllowance }: {
+  registry: Address; account: Address; ticker: string; token: Address; busy: boolean;
+  run: (label: string, action: () => Promise<string>) => Promise<void>; send: Send;
+  ensureAllowance: (token: Address, spender: Address, amount: bigint) => Promise<void>;
+}) {
+  const client = usePublicClient({ chainId: EVM_CHAINS.stocks.id });
+  const [deposit, setDeposit] = useState("1");
+  const [withdrawShare, setWithdrawShare] = useState("100");
+  const [pledge, setPledge] = useState("50");
+  const [side, setSide] = useState<"long" | "short">("long");
+  const [leverage, setLeverage] = useState("2");
+  const symbol = stockSymbol(ticker);
+  const vault = useQuery({
+    queryKey: ["stock-desk", EVM_CHAINS.stocks.id, account, "earn", ticker], enabled: client !== undefined, refetchInterval: 15_000, retry: false,
+    queryFn: async () => {
+      if (!client) throw new Error("No client");
+      const address = await client.readContract({ address: registry, abi: STOCK_VAULT_REGISTRY_ABI, functionName: "vaultOf", args: [symbol] });
+      if (/^0x0{40}$/i.test(address)) return null;
+      const read = <T,>(functionName: string, args: readonly unknown[] = []) =>
+        client.readContract({ address, abi: STOCK_VAULT_ABI, functionName, args } as never) as Promise<T>;
+      const [nav, shares, pledged, totalShares, claim, ltv] = await Promise.all([
+        read<{ tokenValue: bigint; buffer: bigint; locked: bigint; hedgeValue: bigint; loans: bigint; total: bigint }>("navBreakdown"),
+        read<bigint>("sharesOf", [account]), read<bigint>("pledgedOf", [account]), read<bigint>("totalShares"),
+        read<bigint>("claimOf", [account]), read<bigint>("ltvBps"),
+      ]);
+      const logs = await client.getContractEvents({ address, abi: STOCK_VAULT_ABI, eventName: "MarginOpened", args: { borrower: account }, fromBlock: ZERO });
+      const loans = await Promise.all(logs.slice(-10).map(async (log) => {
+        const loanId = log.args.loanId as bigint;
+        return { loanId, ...await read<{ positionId: bigint; pledgedShares: bigint; principal: bigint; open: boolean }>("getLoan", [loanId]) };
+      }));
+      return { address, nav, shares, pledged, totalShares, claim, ltv, loans: loans.reverse() };
+    },
+  });
+  const data = vault.data;
+  if (vault.isLoading) return <p className={styles.notice}>Reading the {ticker} earn vault</p>;
+  if (!data) return <p className={styles.notice}>No earn vault is listed for {ticker}.</p>;
+  const free = data.shares - data.pledged;
+  const sharesFromPercent = (text: string) => /^(?:100|[1-9]?\d)(?:\.\d{1,2})?$/.test(text) ? free * BigInt(Math.round(Number(text) * 100)) / BPS : ZERO;
+  const depositAtoms = TOKEN_AMOUNT.test(deposit) ? parseUnits(deposit, 18) : ZERO;
+  const leverageBps = LEVERAGE.test(leverage) ? BigInt(Math.round(Number(leverage) * 100)) * BigInt(100) : ZERO;
+  return <div className={styles.detailMain}>
+    <h3 className={styles.railTitle}>{ticker} earn vault</h3>
+    <dl className={styles.stats}>
+      <div><dt>Vault value</dt><dd>{usd(data.nav.total)}</dd></div>
+      <div><dt>Stock held</dt><dd>{usd(data.nav.tokenValue)}</dd></div>
+      <div><dt>USDC buffer</dt><dd>{usd(data.nav.buffer)}</dd></div>
+      <div><dt>Underwriting locked</dt><dd>{usd(data.nav.locked)}</dd></div>
+      <div><dt>Hedge value</dt><dd>{usd(data.nav.hedgeValue)}</dd></div>
+      <div><dt>Margin loans</dt><dd>{usd(data.nav.loans)}</dd></div>
+      <div><dt>Your claim</dt><dd>{usd(data.claim)}</dd></div>
+      <div><dt>Your shares (pledged)</dt><dd>{data.shares.toLocaleString()} ({data.pledged.toLocaleString()})</dd></div>
+    </dl>
+    <div className={styles.catalogueTools}>
+      <label className={styles.field}>Deposit ({ticker}t) <input value={deposit} inputMode="decimal" maxLength={30} onChange={(event) => setDeposit(event.target.value)} /></label>
+      <div className={styles.actionRow}><button type="button" disabled={busy || depositAtoms === ZERO} onClick={() => void run("Deposit", async () => {
+        await ensureAllowance(token, data.address, depositAtoms);
+        await send("Depositing", data.address, STOCK_VAULT_ABI, "deposit", [depositAtoms, BigInt(1)]);
+        return `Deposited ${deposit} ${ticker}t into the earn vault.`;
+      })}>Deposit</button></div>
+      <label className={styles.field}>Withdraw (% of free shares) <input value={withdrawShare} inputMode="decimal" maxLength={6} onChange={(event) => setWithdrawShare(event.target.value)} /></label>
+      <div className={styles.actionRow}><button type="button" disabled={busy || sharesFromPercent(withdrawShare) === ZERO} onClick={() => void run("Withdraw", async () => {
+        const shares = sharesFromPercent(withdrawShare);
+        const value = data.totalShares === ZERO ? ZERO : data.claim * shares / data.shares;
+        await send("Withdrawing", data.address, STOCK_VAULT_ABI, "withdraw", [shares, value * (BPS - SLIPPAGE_BPS) / BPS]);
+        return `Withdrew ${shares.toLocaleString()} shares.`;
+      })}>Withdraw</button></div>
+    </div>
+    <div className={styles.catalogueTools}>
+      <div className={styles.segments} role="group" aria-label="Trade from earn side">
+        <button type="button" aria-pressed={side === "long"} onClick={() => setSide("long")}>Long</button>
+        <button type="button" aria-pressed={side === "short"} onClick={() => setSide("short")}>Short</button>
+      </div>
+      <label className={styles.field}>Pledge (% of free shares) <input value={pledge} inputMode="decimal" maxLength={6} onChange={(event) => setPledge(event.target.value)} /></label>
+      <label className={styles.field}>Leverage <input value={leverage} inputMode="decimal" maxLength={6} onChange={(event) => setLeverage(event.target.value)} /></label>
+      <div className={styles.actionRow}><button type="button" disabled={busy || sharesFromPercent(pledge) === ZERO || leverageBps < BPS} onClick={() => void run("Trade from earn", async () => {
+        await send("Opening from earn", data.address, STOCK_VAULT_ABI, "marginOpen", [sharesFromPercent(pledge), STOCK_SIDE[side], leverageBps]);
+        return `Opened a ${side} ${ticker} position on margin borrowed against your vault shares (up to ${Number(data.ltv) / 100}% of their value).`;
+      })}>Trade from earn</button></div>
+    </div>
+    {data.loans.length ? <div className={pageStyles.scroll}><table className={pageStyles.table}>
+      <caption className={styles.caption}>Your margin loans</caption>
+      <thead><tr><th>Loan</th><th>Position</th><th className={pageStyles.num}>Pledged shares</th><th className={pageStyles.num}>Borrowed</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+      <tbody>{data.loans.map((loan) => <tr key={loan.loanId.toString()}>
+        <td className={pageStyles.mono}>{loan.loanId.toString()}</td><td className={pageStyles.mono}>{loan.positionId.toString()}</td>
+        <td className={pageStyles.num}>{loan.pledgedShares.toLocaleString()}</td><td className={pageStyles.num}>{usd(loan.principal)}</td>
+        <td>{loan.open ? "Open" : "Settled"}</td>
+        <td>{loan.open ? <span className={styles.venueLinks}>
+          <button type="button" disabled={busy} onClick={() => void run("Close loan", async () => {
+            await send("Closing", data.address, STOCK_VAULT_ABI, "marginClose", [loan.loanId]);
+            return `Closed loan ${loan.loanId}; profit beyond the loan was paid to you.`;
+          })}>Close</button>
+          <button type="button" disabled={busy} onClick={() => void run("Settle loan", async () => {
+            await send("Settling", data.address, STOCK_VAULT_ABI, "marginSettle", [loan.loanId]);
+            return `Settled loan ${loan.loanId}.`;
+          })}>Settle after liquidation</button>
+        </span> : null}</td>
+      </tr>)}</tbody>
+    </table></div> : null}
+  </div>;
 }
 
 function SpotTicket({ ticker, busy, onTrade }: { ticker: string; busy: boolean; onTrade: (side: "buy" | "sell", amount: bigint) => void }) {
