@@ -531,6 +531,9 @@ function PerpTicket({ ticker, data, mark, volatility, gate, onOpen }: {
         {HORIZONS.map(([label, seconds]) => <button key={label} type="button" aria-pressed={horizon === seconds} onClick={() => setHorizon(seconds)}>{label}</button>)}
       </div> : null}
     </div>
+    <Submit gate={gate} disabled={marginError !== null || leverageError !== null} onClick={() => onOpen(side, marginAtoms, lev, refund, horizon)}>
+      {side === "long" ? "Open long" : "Open short"} {ticker}{refund ? " with refund" : ""}
+    </Submit>
     <div className={styles.summary}>
       <Row label="Position size">{notional > ZERO ? usd(notional) : "-"}</Row>
       <Row label="Liquidation price" hint={move !== null ? `${move > 0 ? "+" : ""}${move.toFixed(2)}% from now` : undefined}>{liquidation !== null ? `$${price(liquidation)}` : "-"}</Row>
@@ -540,9 +543,6 @@ function PerpTicket({ ticker, data, mark, volatility, gate, onOpen }: {
       <Row label={refund ? "Lose if liquidated" : "Most you can lose"}>
         {marginAtoms > ZERO ? refund ? usd(fee + (premium?.atoms ?? ZERO)) : usd(marginAtoms + fee) : "-"}</Row>
     </div>
-    <Submit gate={gate} disabled={marginError !== null || leverageError !== null} onClick={() => onOpen(side, marginAtoms, lev, refund, horizon)}>
-      {side === "long" ? "Open long" : "Open short"} {ticker}{refund ? " with refund" : ""}
-    </Submit>
   </div>;
 }
 
