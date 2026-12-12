@@ -188,7 +188,7 @@ export function MarketsView() {
       {MARKET_VIEWS.map(([id, label]) => <Link key={id} href={id === "all" ? "/markets" : `/markets?view=${id}`} aria-current={view === id ? "page" : undefined}>{label}</Link>)}
       <Link href="/events">Events</Link><Link href="/portfolio#testnet-credit">Credit</Link>
     </nav>
-    <CrossMarketSearch baseUrl={publicApiBaseUrl} />
+    {view !== "all" && view !== "desk" ? <CrossMarketSearch baseUrl={publicApiBaseUrl} /> : null}
     {view === "all" ? <AllMarketsBoard baseUrl={publicApiBaseUrl} /> : null}
     {view === "desk" ? <StockDesk /> : null}
     {view === "packages" ? <PackageMarkets /> : null}
