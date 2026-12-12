@@ -68,9 +68,9 @@ export function StandalonePerpTicket({ baseUrl }: { baseUrl: string | null }) {
   const view = market.data?.market === NATIVE_PERP_MARKET && market.data.lotAtoms === NATIVE_PERP_LOT_ATOMS.toString()
     && market.data.tickAtomsPerLot === NATIVE_PERP_TICK_ATOMS.toString() && market.data.quoteDecimals === NATIVE_PERP_QUOTE_DECIMALS ? market.data : null;
   return <section className={styles.panel} id="naryx-test-perp" aria-labelledby="naryx-test-perp-title">
-    <div className={styles.panelHead}><h2 id="naryx-test-perp-title">Trade SOL perpetuals</h2><span>Naryx test market / Solana Devnet</span></div>
-    {market.loading ? <p className={styles.notice}>Reading the reviewed test market.</p> : null}
-    {market.error ? <p className={styles.notice}>The reviewed test market is unavailable.</p> : null}
+    <div className={styles.panelHead}><h2 id="naryx-test-perp-title">Trade SOL perpetual</h2></div>
+    {market.loading ? <p className={styles.notice}>Loading market</p> : null}
+    {market.error ? <p className={styles.notice}>SOL market unavailable.</p> : null}
     {view ? <dl className={styles.stats}>
       <div><dt>Pyth SOL / USD</dt><dd>{usdPerSol(view.oraclePricePerLot)}</dd></div>
       <div><dt>Minimum lot (SOL)</dt><dd>{shown(view.lotAtoms, 9)}</dd></div>

@@ -19,7 +19,6 @@ import { StrategyGraphStudio } from "./strategy-graph-studio";
 import { NativeCashMarkets } from "./native-cash-markets";
 import { EquityCatalogue } from "./equity-catalogue";
 import { PerpExplorer } from "./perp-explorer";
-import { StandalonePerpTicket } from "./standalone-perp-ticket";
 import { TestnetSpot } from "./testnet-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
@@ -101,7 +100,7 @@ function human(value: string | null): string {
 }
 
 export function MarketsView() {
-  const { publicApiBaseUrl } = useTerminal();
+  const { publicApiBaseUrl, selectedDomain } = useTerminal();
   const params = useSearchParams();
   const requested = params.get("view");
   const view = MARKET_VIEWS.find(([id]) => id === requested)?.[0] ?? "all";
@@ -116,7 +115,7 @@ export function MarketsView() {
     {view === "packages" ? <PackageMarkets /> : null}
     {view === "equities" ? <EquityCatalogue key={`${params.get("issuer") ?? ""}:${params.get("symbol") ?? ""}`} baseUrl={publicApiBaseUrl} /> : null}
     {view === "spot" ? <TestnetSpot /> : null}
-    {view === "perps" ? <><PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} /><StandalonePerpTicket baseUrl={publicApiBaseUrl} /></> : null}
+    {view === "perps" ? <PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} solanaSelected={selectedDomain === "solana"} /> : null}
     {view === "options" ? <OptionMarketBoard key={params.get("currency") ?? ""} baseUrl={publicApiBaseUrl} initialCurrency={params.get("currency")} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
   </main>;

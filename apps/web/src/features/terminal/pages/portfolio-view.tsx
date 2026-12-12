@@ -527,13 +527,10 @@ export function PortfolioView() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <div>
-          <h1>Portfolio</h1>
-          <p>Balances and open positions across your testnet accounts.</p>
-        </div>
+        <h1>Portfolio</h1>
         <nav className={styles.headActions} aria-label="Portfolio shortcuts">
           <Link className={styles.ghost} href="/activity">Activity</Link>
-          <Link className={styles.ghost} href="/markets?view=perps#naryx-test-perp">SOL perpetual</Link>
+          {selectedDomain === "solana" ? <Link className={styles.ghost} href="/markets?view=perps&symbol=SOL#naryx-test-perp">SOL perpetual</Link> : null}
           <Link className={styles.ghost} href="#prediction-holdings">Predictions</Link>
           <Link className={styles.ghost} href="#testnet-credit">Credit</Link>
         </nav>

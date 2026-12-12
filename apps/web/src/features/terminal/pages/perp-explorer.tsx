@@ -2,10 +2,10 @@
 
 import { InstrumentLogo } from "@/features/brand/instrument-logo";
 import type { WorkspaceFeed, WorkspacePerp, WorkspacePerpContext, WorkspacePerpStats } from "@naryx/sdk";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { MarketChart } from "./market-chart";
 import { LiquidationRiskPanel } from "./liquidation-risk-panel";
+import { StandalonePerpTicket } from "./standalone-perp-ticket";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./market-workspace.module.css";
 import desk from "./perp-explorer.module.css";
@@ -42,7 +42,9 @@ function change(bps: number | null | undefined) {
   return bps == null ? "-" : `${bps > 0 ? "+" : ""}${(bps / 100).toFixed(2)}%`;
 }
 
-export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: string | null; initialSymbol?: string | null }) {
+export function PerpExplorer({ baseUrl, initialSymbol = null, solanaSelected }: {
+  baseUrl: string | null; initialSymbol?: string | null; solanaSelected: boolean;
+}) {
   const catalogue = useMarketWorkspace<WorkspaceFeed<WorkspacePerp>>(baseUrl, "/v1/workspace/perps", 90_000);
   const statsFeed = useMarketWorkspace<WorkspaceFeed<WorkspacePerpStats>>(baseUrl, "/v1/workspace/perps/stats", 20_000);
   const [query, setQuery] = useState("");
@@ -72,7 +74,7 @@ export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: strin
   }, [picking]);
   const up = stats?.changeBps == null ? undefined : stats.changeBps >= 0 ? desk.up : desk.down;
 
-  return <section className={desk.grid} aria-labelledby="phoenix-market-title">
+  return <><section className={desk.grid} aria-labelledby="phoenix-market-title">
     <h2 id="phoenix-market-title" className={desk.hidden}>Perpetual markets</h2>
     {market ? <>
       <header className={desk.bar}>
@@ -120,15 +122,8 @@ export function PerpExplorer({ baseUrl, initialSymbol = null }: { baseUrl: strin
       <aside className={desk.side} aria-label="Order book">
         <div className={desk.panelHead}><span>Order book</span><span>{book ? new Date(book.observedAtMs).toLocaleTimeString() : ""}</span></div>
         <PhoenixBook book={book} />
-        <div className={desk.sideFoot}>
-          {market.earnings.length ? <details><summary>Earnings dates</summary><ul>
-            {market.earnings.slice(-8).map((entry, index) => <li key={`${entry.date}:${index}`}>{entry.date} <span>{entry.session === "amc" ? "After close" : entry.session === "bmo" ? "Before open" : "Unpublished"}</span></li>)}
-          </ul></details> : null}
-          <Link href={`/events?symbol=${encodeURIComponent(market.symbol)}&perp=${encodeURIComponent(market.symbol)}`}>Compare event odds with price</Link>
-          {market.description ? <p>{market.description}</p> : null}
-        </div>
       </aside>
       <div className={desk.risk}><LiquidationRiskPanel key={market.symbol} market={market} mark={stats ? Number(stats.markPrice) : null} candles={candles?.entries ?? null} /></div>
     </> : null}
-  </section>;
+  </section>{solanaSelected && (market?.symbol === "SOL" || selected === "SOL") ? <StandalonePerpTicket baseUrl={baseUrl} /> : null}</>;
 }
