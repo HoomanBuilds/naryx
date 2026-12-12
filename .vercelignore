@@ -8,9 +8,9 @@ inspiration
 .codex
 contracts
 /deployments/*
-!/deployments/solana/
+!/deployments/solana
 /deployments/solana/*
-!/deployments/solana/devnet/
+!/deployments/solana/devnet
 /deployments/solana/devnet/*
 !/deployments/solana/devnet/release.json
 services
