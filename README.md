@@ -37,6 +37,42 @@ Track: Programmable Stock Markets (Base). Naryx extends its existing package exe
 
 Demo path: open Markets, choose Base (Coinbase B20), search a ticker such as `TSLA`, inspect the B20 contract and multiplier, then connect an EVM wallet to read the position. For execution flows, use Portfolio Credit on Base Sepolia with test assets. See `docs/plans/naryx-multi-asset-build-checklist.md` for flow status and limitations, and `apps/web/.env.example` for public configuration.
 
+## Long Tail submission
+
+**Trading & Financial Markets.** [Open Solana Liquidity Check](https://naryx.xyz/markets?view=solana-liquidity).
+
+A trader can compare Solana DEX pools for the same token and see how a proposed buy fits their own stress-loss budget and pool reserve limit. Choose SOL, an issuer-listed xStock such as AAPLx, or enter a Solana mint. Select a pool and change the planned buy to compare the results. The workspace is a read-only simulation.
+
+**Built from 1 December onwards.** Solana Liquidity Check was added on 14 December 2026 for Long Tail. It has its own Markets view, CoinGecko-backed pool and history endpoints, position sizing, and Solana explorer links. The Stocks Maxxing work above is part of the existing Naryx product.
+
+### How CoinGecko API is used
+
+The [API implementation](services/api/src/solana-liquidity.ts) queries the top pools for an exact Solana mint and the selected pool's hourly OHLCV. Pool reserves and 24-hour volume come from the pool response. The candle lows and prior closes drive the stress loss. The UI sizes the position using the smaller of the stress-budget limit and the user-selected share of pool reserves. It excludes current and invalid candles, counts only consecutive hourly observations, and withholds the sizing result when fewer than 12 hours in the last 24 can be measured. This scenario does not estimate fill depth, fees, slippage, or future losses.
+
+The deployed API reads `COINGECKO_API_KEY` server-side and uses the Pro origin with the Analyst key. Private configuration is described in [the deployment environment example](deployments/.env.example). The comparison credits the data provider in the workspace.
+
+### How Solana is used
+
+Pool selection checks the token's Solana mint against the pool's base and quote token identities. The reference feature uses mainnet Solana DEX data, with explorer links for the mint and the selected pool account. xStocks presets use the issuer's Solana deployment addresses. The comparison needs no wallet signature or test funds.
+
+### Run the Long Tail workspace locally
+
+Use Node.js 22. The quick start points your local UI at the deployed read-only data API.
+
+```sh
+npm ci --prefix apps/web
+npm run build:dependencies --prefix apps/web
+NEXT_PUBLIC_NARYX_PUBLIC_API_BASE_URL=https://naryx.15-135-178-84.sslip.io npm run dev --prefix apps/web
+```
+
+Open [the local workspace](http://localhost:3000/markets?view=solana-liquidity). See [the web environment example](apps/web/.env.example) for browser settings. For a self-hosted API, use [the API deployment guide](deployments/GO-LIVE.md) and set `COINGECKO_API_KEY` in the API service's environment.
+
+### Screenshots
+
+| SOL pool comparison | AAPLx position sizing |
+| --- | --- |
+| ![Solana Liquidity Check comparing SOL pools and testing a planned buy](submissions/long-tail/solana-pool-comparison.png) | ![Solana Liquidity Check showing AAPLx hourly candles, pool reserves, and sizing limits](submissions/long-tail/tokenized-stock-sizing.png) |
+
 ## Contents
 
 - [How a package trade works](#how-a-package-trade-works)
