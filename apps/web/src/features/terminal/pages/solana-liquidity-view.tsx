@@ -1,16 +1,15 @@
 "use client";
 
 import { isAddress } from "@solana/addresses";
-import type { SolanaLiquidityHistory, SolanaLiquidityPools, WorkspaceEquity, WorkspaceFeed } from "@naryx/sdk";
+import type { SolanaLiquidityHistory, SolanaLiquidityPools } from "@naryx/sdk";
 import { ColorType, createChart, CandlestickSeries, HistogramSeries, type UTCTimestamp } from "lightweight-charts";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CHART_COLORS } from "../pro/chart-colors";
 import { useMarketWorkspace } from "./use-market-workspace";
 import styles from "./solana-liquidity-view.module.css";
 
 const SOL = "So11111111111111111111111111111111111111112";
 const PATH = "/v1/workspace/solana-liquidity";
-const FEATURED = ["AAPLx", "TSLAx", "SPYx", "NVDAx"];
 const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const compactUsd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
 const price = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 8 });
@@ -60,12 +59,8 @@ export function SolanaLiquidityView({ baseUrl, initialMint }: { baseUrl: string 
   const [notional, setNotional] = useState("10000");
   const [budget, setBudget] = useState("200");
   const [reserveLimit, setReserveLimit] = useState("1");
-  const catalogue = useMarketWorkspace<WorkspaceFeed<WorkspaceEquity>>(baseUrl, "/v1/workspace/equities", 300_000);
-  const featured = useMemo(() => FEATURED.flatMap((symbol) => {
-    const asset = catalogue.data?.entries.find((item) => item.symbol === symbol);
-    const address = asset?.deployments.find((item) => item.network.toLowerCase() === "solana")?.address;
-    return address && isAddress(address) ? [{ symbol, address }] : [];
-  }), [catalogue.data]);
+  const catalogue = useMarketWorkspace<{ assets: readonly { symbol: string; mint: string }[] }>(baseUrl, `${PATH}/assets`, 300_000);
+  const featured = (catalogue.data?.assets ?? []).filter((asset) => isAddress(asset.mint));
   const pools = useMarketWorkspace<SolanaLiquidityPools>(baseUrl, `${PATH}/pools?${new URLSearchParams({ mint })}`, 60_000);
   const pool = pools.data?.pools.find(({ address }) => poolAddress === address) ?? pools.data?.pools[0];
   const history = useMarketWorkspace<SolanaLiquidityHistory>(baseUrl, pool ? `${PATH}/history?${new URLSearchParams({ mint, pool: pool.address })}` : null, 120_000);
@@ -78,7 +73,7 @@ export function SolanaLiquidityView({ baseUrl, initialMint }: { baseUrl: string 
   const maximum = reserveBound !== null && riskBudget !== null && drop !== null
     ? Math.min(reserveBound, drop === 0 ? reserveBound : riskBudget / drop) : null;
   const within = amount === null || maximum === null ? null : amount <= maximum;
-  const symbol = mint === SOL ? "SOL" : featured.find(({ address }) => address === mint)?.symbol ?? "Token";
+  const symbol = mint === SOL ? "SOL" : featured.find((asset) => asset.mint === mint)?.symbol ?? "Token";
 
   function choose(address: string) {
     setMint(address);
@@ -101,8 +96,8 @@ export function SolanaLiquidityView({ baseUrl, initialMint }: { baseUrl: string 
     </header>
     <div className={styles.controls}>
       <div className={styles.assets} role="group" aria-label="Featured tokens">
-        {[{ symbol: "SOL", address: SOL }, ...featured].map((asset) => <button key={asset.address} type="button" onClick={() => choose(asset.address)}
-          aria-pressed={asset.address === mint}>{asset.symbol}</button>)}
+        {[{ symbol: "SOL", mint: SOL }, ...featured].map((asset) => <button key={asset.mint} type="button" onClick={() => choose(asset.mint)}
+          aria-pressed={asset.mint === mint}>{asset.symbol}</button>)}
       </div>
       <form onSubmit={search} className={styles.search}>
         <label><span>Token mint</span><input value={input} onChange={(event) => { setInput(event.target.value); setInputError(false); }}

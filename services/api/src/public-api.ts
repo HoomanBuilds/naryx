@@ -1073,6 +1073,10 @@ export function createPublicApiHandler(options: PublicApiOptions) {
       onlyParams(url, []);
       return workspace.officialPublications();
     }
+    if (path === '/v1/workspace/solana-liquidity/assets') {
+      onlyParams(url, []);
+      return workspace.solanaLiquidityAssets();
+    }
     if (path === '/v1/workspace/solana-liquidity/pools' || path === '/v1/workspace/solana-liquidity/history') {
       const history = path.endsWith('/history');
       onlyParams(url, history ? ['mint', 'pool'] : ['mint']);

@@ -622,6 +622,15 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
 
   return {
     solanaLiquidity: createSolanaLiquidity(fetchRead, geckoKey ? geckoOrigin : undefined),
+    async solanaLiquidityAssets() {
+      const results = await Promise.allSettled(['AAPLx', 'TSLAx', 'SPYx', 'NVDAx'].map(async (symbol) => {
+        const detail = await fetchRead(`${XSTOCKS}/${symbol}`, 300_000);
+        const asset = equity(JSON.parse(detail.body));
+        const mint = asset?.deployments.find((row) => row.network.toLowerCase() === 'solana')?.address;
+        return asset?.symbol === symbol && mint ? { symbol, mint } : null;
+      }));
+      return { assets: results.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : []) };
+    },
     perps,
     equities,
     baseStocks,
