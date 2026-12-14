@@ -12,7 +12,8 @@ const SOL = "So11111111111111111111111111111111111111112";
 const PATH = "/v1/workspace/solana-liquidity";
 const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const compactUsd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
-const price = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 8 });
+const smallPrice = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 8 });
+const poolPrice = (value: number) => value >= 1 ? usd.format(value) : smallPrice.format(value);
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 3 });
 
 function positive(value: string): number | null {
@@ -28,7 +29,7 @@ function HistoryChart({ candles }: { candles: SolanaLiquidityHistory["candles"] 
       layout: { background: { type: ColorType.Solid, color: CHART_COLORS.background }, textColor: CHART_COLORS.text, attributionLogo: true },
       timeScale: { timeVisible: true, secondsVisible: false },
       grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
-      localization: { priceFormatter: price.format },
+      localization: { priceFormatter: poolPrice },
       rightPriceScale: { scaleMargins: { top: 0.08, bottom: 0.24 } },
     });
     const series = chart.addSeries(CandlestickSeries, {
@@ -127,7 +128,7 @@ export function SolanaLiquidityView({ baseUrl, initialMint }: { baseUrl: string 
         <div className={styles.heading}><h3 id="liquidity-history">{pool?.name ?? "Pool history"}</h3>
           {pool ? <a href={`https://solscan.io/account/${pool.address}`} target="_blank" rel="noreferrer">Verify pool</a> : null}</div>
         {pool ? <dl className={styles.stats}>
-          <div><dt>Pool price</dt><dd>{pool.priceUsd && pool.priceUsd > 0 ? price.format(pool.priceUsd) : "-"}</dd></div>
+          <div><dt>Pool price</dt><dd>{pool.priceUsd && pool.priceUsd > 0 ? poolPrice(pool.priceUsd) : "-"}</dd></div>
           <div><dt>Worst hourly drop</dt><dd className={styles.down}>{drop === null ? "-" : percent.format(drop)}</dd></div>
           <div><dt>Hours observed</dt><dd>{history.data ? `${history.data.hoursObserved} / 24` : "-"}</dd></div>
         </dl> : null}
@@ -144,7 +145,7 @@ export function SolanaLiquidityView({ baseUrl, initialMint }: { baseUrl: string 
           <label className={styles.field}><span>Reserve share limit</span><input value={reserveLimit} inputMode="decimal" maxLength={8} onChange={(e) => setReserveLimit(e.target.value)} /><small>%</small></label>
           {amount === null || riskBudget === null || reserveCap === null ? <p className={styles.notice}>Use positive amounts and a reserve limit up to 100%.</p> : null}
           <dl className={styles.results}>
-            <div><dt>Share of pool reserves</dt><dd>{share === null ? "-" : percent.format(share)}</dd></div>
+            <div><dt>Share of pool reserves</dt><dd>{share === null ? "-" : share > 0 && share < 0.00001 ? "<0.001%" : percent.format(share)}</dd></div>
             <div><dt>Loss in observed stress</dt><dd>{loss === null ? "-" : usd.format(loss)}</dd></div>
             <div><dt>Size within your limits</dt><dd>{maximum === null ? "-" : usd.format(Math.floor(maximum * 100) / 100)}</dd></div>
           </dl>

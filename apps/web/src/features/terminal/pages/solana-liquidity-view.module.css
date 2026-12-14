@@ -51,7 +51,7 @@
 .stats dt, .results dt { color: var(--text-secondary); font-size: 12px; }
 .stats dd, .results dd { margin: 4px 0 0; color: var(--text-primary); font: 13px var(--font-geist-mono), ui-monospace, monospace; }
 .stats .down { color: var(--down); }
-.chart { min-width: 0; height: clamp(280px, 47dvh, 520px); }
+.chart { min-width: 0; overflow: hidden; height: clamp(280px, 47dvh, 520px); }
 .ticketBody { display: grid; gap: 12px; padding: 12px 14px; }
 .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; color: var(--text-secondary); font-size: 12px; }
 .field span { grid-column: 1 / -1; }
@@ -76,6 +76,7 @@
 @media (max-width: 730px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .layout > * + * { border-inline-start: 0; border-top: 1px solid var(--line-soft); }
-  .search, .search label { flex: 1; }
+  .search { display: grid; flex: 1 0 100%; grid-template-columns: minmax(0, 1fr) auto; }
+  .search label { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
   .search input { width: 100%; font-size: 11px; }
 }
