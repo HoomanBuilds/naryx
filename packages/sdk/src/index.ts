@@ -194,6 +194,7 @@ export type {
   WorkspaceLogo, WorkspaceOption, WorkspaceOptionTicker, WorkspaceOptionUnderlying,
   WorkspaceOutcomeDepth, WorkspaceOutcomeMarket, WorkspaceOutcomeObservation,
   WorkspacePerp, WorkspacePerpCandle, WorkspacePerpContext, WorkspacePerpStats, MarketSession, MarketSessionState,
+  SolanaLiquidityPool, SolanaLiquidityPools, SolanaLiquidityHistory,
 } from '@naryx/protocol-types';
 export { marketSession, newYorkClock, type MarketCalendar } from '@naryx/protocol-types';
 export { buildMarketUniverse, type MarketUniverseInput, type MarketUniverseRow, type UniverseClass } from './market-universe.js';

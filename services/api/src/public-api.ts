@@ -1,3 +1,4 @@
+import { isAddress } from "@solana/addresses";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createStockCoverQuoter, rpcStockCoverReads, StockCoverQuoteError } from "./stock-cover-quoter.js";
@@ -1071,6 +1072,22 @@ export function createPublicApiHandler(options: PublicApiOptions) {
     if (path === '/v1/workspace/official-publications') {
       onlyParams(url, []);
       return workspace.officialPublications();
+    }
+    if (path === '/v1/workspace/solana-liquidity/pools' || path === '/v1/workspace/solana-liquidity/history') {
+      const history = path.endsWith('/history');
+      onlyParams(url, history ? ['mint', 'pool'] : ['mint']);
+      const mint = url.searchParams.get('mint') ?? '';
+      const pool = url.searchParams.get('pool') ?? '';
+      if (!isAddress(mint) || (history && !isAddress(pool))) {
+        throw new RequestError(400, 'INVALID_REQUEST', 'Use valid Solana mint and pool addresses.');
+      }
+      const request = history ? workspace.solanaLiquidity.history(mint, pool) : workspace.solanaLiquidity.pools(mint);
+      return request.catch(() => {
+        throw new RequestError(503, 'SOLANA_LIQUIDITY_UNAVAILABLE', 'Solana pool data is currently unavailable.');
+      }).then((result) => {
+        if (result === null) throw new RequestError(404, 'POOL_NOT_FOUND', 'This pool is not in the current comparison.');
+        return result;
+      });
     }
     if (path === '/v1/workspace/funding-markets') {
       onlyParams(url, []);
@@ -3064,6 +3081,7 @@ export function createPublicApiHandler(options: PublicApiOptions) {
     }
     const decimalMarketData = request.method === "GET"
       && (url.pathname === "/v1/workspace/perps" || url.pathname.startsWith("/v1/workspace/perps/")
+        || url.pathname.startsWith("/v1/workspace/solana-liquidity/")
         || url.pathname === "/v1/stocks/cover-quote");
     const run = async () => (request.method === "GET" ? readRoutes(url) : computeRoutes(request, url));
     run()

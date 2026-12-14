@@ -200,3 +200,37 @@ export interface WorkspaceOptionTicker {
   readonly vega: string | null;
   readonly theta: string | null;
 }
+
+export interface SolanaLiquidityPool {
+  readonly address: string;
+  readonly name: string;
+  readonly dex: string;
+  readonly counterMint: string;
+  readonly priceUsd: number | null;
+  readonly reservesUsd: number;
+  readonly volume24hUsd: number | null;
+}
+
+export interface SolanaLiquidityPools {
+  readonly mint: string;
+  readonly source: 'CoinGecko API' | 'GeckoTerminal';
+  readonly observedAtMs: number;
+  readonly pools: readonly SolanaLiquidityPool[];
+}
+
+export interface SolanaLiquidityHistory {
+  readonly pool: string;
+  readonly mint: string;
+  readonly source: SolanaLiquidityPools['source'];
+  readonly observedAtMs: number;
+  readonly hoursObserved: number;
+  readonly worstDropBps: number | null;
+  readonly candles: readonly {
+    readonly startsAtMs: number;
+    readonly open: number;
+    readonly high: number;
+    readonly low: number;
+    readonly close: number;
+    readonly volumeUsd: number;
+  }[];
+}

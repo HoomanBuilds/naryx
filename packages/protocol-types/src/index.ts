@@ -1883,6 +1883,9 @@ export type {
   WorkspacePerpCandle,
   WorkspacePerpContext,
   WorkspacePerpStats,
+  SolanaLiquidityPool,
+  SolanaLiquidityPools,
+  SolanaLiquidityHistory,
 } from './market-workspace.js';
 export { marketSession, newYorkClock, type MarketCalendar, type MarketSession, type MarketSessionState,
   type SessionInterval } from './market-session.js';

@@ -1,3 +1,4 @@
+import { COINGECKO_DEMO, COINGECKO_PRO, createSolanaLiquidity } from './solana-liquidity.js';
 import type {
   WorkspaceDepthLevel,
   WorkspaceEquity,
@@ -439,6 +440,9 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
   const apiKey = process.env.NARYX_JUPITER_DATA_API_KEY?.trim();
   const newsKey = process.env.NARYX_BENZINGA_NEWS_API_KEY?.trim();
   const ondoKey = process.env.NARYX_ONDO_DATA_API_KEY?.trim();
+  const geckoKey = process.env.COINGECKO_API_KEY?.trim();
+  const geckoDemo = process.env.NARYX_COINGECKO_PLAN?.trim() === 'demo';
+  const geckoOrigin = geckoDemo ? COINGECKO_DEMO : COINGECKO_PRO;
   const secAgent = process.env.NARYX_SEC_USER_AGENT?.trim() || 'Naryx (https://naryx.xyz/)';
   let secRequests: number[] = [];
 
@@ -458,6 +462,7 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
     if (url.startsWith(JUPITER_API) && apiKey) headers['x-api-key'] = apiKey;
     if (url.startsWith(DERIVE) || url.startsWith(DERIVE_TESTNET)) headers['User-Agent'] = 'Naryx/0.1';
     if (url === ONDO_METADATA && ondoKey) headers['x-api-key'] = ondoKey;
+    if (geckoKey && url.startsWith(geckoOrigin)) headers[geckoDemo ? 'x-cg-demo-api-key' : 'x-cg-pro-api-key'] = geckoKey;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = fetch(url, { headers, ...(body === undefined ? {} : { method: 'POST', body }), signal: AbortSignal.timeout(sec ? 4_000 : 6_000), redirect: 'error' }).then(async (res) => {
       if (!res.ok) throw new Error('Market data source unavailable');
@@ -616,6 +621,7 @@ export function createMarketWorkspace(clock: () => number, retainedBooks: EventB
   }
 
   return {
+    solanaLiquidity: createSolanaLiquidity(fetchRead, geckoKey ? geckoOrigin : undefined),
     perps,
     equities,
     baseStocks,
