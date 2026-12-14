@@ -23,6 +23,7 @@ import { TestnetSpot } from "./testnet-spot";
 import { FundingRateMarkets } from "./funding-rate-markets";
 import { OptionMarketBoard } from "./option-market-board";
 import { AllMarketsBoard } from "./all-markets-board";
+import { SolanaLiquidityView } from "./solana-liquidity-view";
 import { StockDesk } from "./stock-desk";
 import { WorkspaceSections } from "./workspace-sections";
 import marketStyles from "./market-workspace.module.css";
@@ -33,7 +34,7 @@ const WATCHLIST_EVENT = "naryx-market-watchlist";
 const EMPTY_WATCHLIST: readonly string[] = Object.freeze([]);
 const MARKET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MARKET_VIEWS = [
-  ["all", "Overview"], ["desk", "Stock desk"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"],
+  ["all", "Overview"], ["desk", "Stock desk"], ["packages", "Packages"], ["equities", "Equities"], ["spot", "Spot"], ["perps", "Perpetuals"], ["options", "Options"], ["rates", "Funding rates"], ["solana-liquidity", "Solana liquidity"],
 ] as const;
 let memoryWatchlist: string | null = null;
 let cachedWatchlistValue: string | null | undefined;
@@ -117,6 +118,7 @@ export function MarketsView() {
     {view === "perps" ? <PerpExplorer key={params.get("symbol") ?? ""} baseUrl={publicApiBaseUrl} initialSymbol={params.get("symbol")} solanaSelected={selectedDomain === "solana"} /> : null}
     {view === "options" ? <OptionMarketBoard key={params.get("currency") ?? ""} baseUrl={publicApiBaseUrl} initialCurrency={params.get("currency")} /> : null}
     {view === "rates" ? <FundingRateMarkets baseUrl={publicApiBaseUrl} /> : null}
+    {view === "solana-liquidity" ? <SolanaLiquidityView key={params.get("mint") ?? ""} baseUrl={publicApiBaseUrl} initialMint={params.get("mint")} /> : null}
   </main>;
 }
 
